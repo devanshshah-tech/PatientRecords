@@ -7,10 +7,10 @@
   <meta name="referrer" content="same-origin">
   <title>{% block title %}Patient records{% endblock %}</title>
   <link rel="icon" href="{% static 'favicon.ico' %}" sizes="any">
-  <link rel="stylesheet" href="{% static 'users/app.css' %}">
+  {% include 'theme_assets.html' %}
 </head>
 <body>
-  <header><a href="{% url 'index' %}" class="brand">Patient Records</a><span>Patient documentation</span></header>
+  {% include 'site_header.html' %}
   <main>
     <div class="hospital-identity"><img src="{% static 'Hospital_Logo.jpg' %}" alt="Anand Hospital" width="702" height="198"></div>
     {% for message in messages %}<p role="status" class="notice">{{ message }}</p>{% endfor %}

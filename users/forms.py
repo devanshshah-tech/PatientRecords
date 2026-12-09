@@ -64,7 +64,7 @@ class PatientDetailsForm(forms.Form):
         super().__init__(*args, **kwargs)
         for field_name, field in self.fields.items():
             if field.required:
-                field.label = mark_safe(f"{field.label} <span style='color: red;'>*</span>")
+                field.label = mark_safe(f"{field.label} <span class='required-marker'>*</span>")
 
 
 class ComparisonLookupForm(forms.Form):
