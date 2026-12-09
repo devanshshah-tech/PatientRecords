@@ -72,8 +72,11 @@ def doctor_search(request):
         raise PermissionDenied
     form = DoctorSearchForm(request.POST if request.method == 'POST' else None)
     visits = []
+    comparison_search_form = None
     searched = request.method == 'POST' and form.is_valid()
     if searched:
+        comparison_search_form = DoctorSearchForm(
+            initial={field.name: field.value() for field in form}, prefix='search', auto_id=False)
         query = Visit.objects.select_related('patient').prefetch_related(
             Prefetch('photos', queryset=Photo.objects.defer('thumbnail')))
         for key, value in form.cleaned_data.items():
@@ -89,7 +92,7 @@ def doctor_search(request):
             'name': visit.details.get('name_of_patient', ''), 'visits': []})
         group['visits'].append(visit)
     return render(request, 'doctor_search.html', {'form': form, 'visits': visits,
-        'patient_groups': list(groups.values()), 'searched': searched})
+        'patient_groups': list(groups.values()), 'searched': searched, 'comparison_search_form': comparison_search_form})
 
 
 def recent_dates(data=None):
@@ -197,6 +200,11 @@ def comparison(request):
     if lookup_data is not None and 'location' not in lookup_data:
         lookup_data['location'] = ANAND
     lookup_form = ComparisonLookupForm(lookup_data, initial={'location': ANAND})
+    comparison_search_form = DoctorSearchForm(request.POST if searched else None, prefix='search', auto_id=False)
+    return_search_form = None
+    if comparison_search_form.is_valid():
+        return_search_form = DoctorSearchForm(
+            initial={field.name: field.value() for field in comparison_search_form}, auto_id=False)
     if searched and lookup_form.is_valid():
         patient = Patient.objects.filter(**lookup_form.cleaned_data).first()
         if patient:
@@ -218,7 +226,8 @@ def comparison(request):
                         comparison_error = 'Both photographs must belong to this patient.'
             AuditEvent.objects.create(actor=request.user, action='comparison', object_id=str(patient.pk))
     return render(request, 'comparison.html', {'patient': patient, 'photos': photos, 'selected': selected,
-        'searched': searched, 'comparison_error': comparison_error, 'lookup_form': lookup_form})
+        'searched': searched, 'comparison_error': comparison_error, 'lookup_form': lookup_form,
+        'comparison_search_form': comparison_search_form, 'return_search_form': return_search_form})
 
 
 @login_required

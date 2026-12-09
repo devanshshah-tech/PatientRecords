@@ -414,6 +414,7 @@ class ClinicalWorkflowTests(TestCase):
         self.assertContains(self.client.get(reverse('visit_detail', args=[first.pk])), intern_label)
         self.assertContains(response, 'Compare across visits', count=2)
         self.assertContains(response, 'data-photo-viewer', count=3)
+        self.assertNotContains(response, 'Expand photo')
         self.assertContains(response, 'users/photo_viewer.js')
         self.assertEqual(response['Cache-Control'], 'no-store, private')
         response = self.client.post(reverse('comparison'), {'patient_id': '000001',
@@ -431,6 +432,34 @@ class ClinicalWorkflowTests(TestCase):
         self.assertEqual(response.context['selected'], [])
         response = self.client.post(reverse('comparison'), {'patient_id': '000001', 'photos': ['x' * 36]})
         self.assertEqual(response.status_code, 200)
+
+    def test_comparison_can_restore_the_original_search_after_selecting_photos(self):
+        first, second = self.create_visit(), self.create_visit()
+        self.client.force_login(self.doctor)
+        filters = {'patient_id': '1', 'location': '', 'name_of_patient': 'Synthetic',
+                   'opd_number': 'OPD-1', 'case_year': '2026', 'diagnosis': 'injury'}
+        search_url = reverse('doctor_search')
+        compare_url = reverse('comparison')
+        search = self.client.post(search_url, filters)
+        carried = {field.html_name: field.value() for field in search.context['comparison_search_form']}
+        self.assertEqual(carried, {f'search-{key}': value for key, value in filters.items()})
+        self.assertContains(search, 'name="search-patient_id" value="1"')
+
+        compare_data = {'patient_id': first.patient.patient_id, 'location': first.patient.location, **carried}
+        comparison = self.client.post(compare_url, compare_data)
+        self.assertContains(comparison, 'Back to search results')
+        self.assertContains(comparison, 'name="search-patient_id" value="1"', count=2)
+        comparison = self.client.post(compare_url, {
+            **compare_data, 'photos': [first.photos.get().pk, second.photos.get().pk]})
+        self.assertEqual(len(comparison.context['selected']), 2)
+        restored = {field.html_name: field.value() for field in comparison.context['return_search_form']}
+        self.assertContains(comparison, f'action="{search_url}"')
+        self.assertContains(comparison, 'name="patient_id" value="1"')
+        self.assertEqual(restored, filters)
+        resumed = self.client.post(search_url, restored)
+        self.assertEqual({field.name: field.value() for field in resumed.context['form']}, filters)
+        self.assertCountEqual(resumed.context['visits'], [first, second])
+        self.assertNotContains(self.client.get(compare_url), 'Back to search results')
 
     def test_single_visit_view_is_private_and_does_not_include_other_visit_photos(self):
         first = self.create_visit(age=24)
@@ -491,6 +520,8 @@ class ClinicalWorkflowTests(TestCase):
         response = self.client.post(url, data)
         self.assertEqual(list(response.context['photos']), list(reversed(photos)))
         self.assertContains(response, '<details class="comparison-history">')
+        self.assertNotContains(response, 'Case year:')
+        self.assertNotContains(response, 'Synthetic injury')
         oldest_thumbnail = reverse('private_thumbnail', args=[photos[0].pk])
         self.assertContains(response, f'data-thumbnail="{oldest_thumbnail}"')
         for photo in photos:

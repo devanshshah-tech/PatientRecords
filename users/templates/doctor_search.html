@@ -9,7 +9,13 @@
 {% if searched %}<section class="card"><h2>Matching visits</h2>
   {% for group in patient_groups %}<section class="card">
     <h2>{{ group.name }} · {{ group.patient.patient_id }} ({{ group.patient.get_location_display }})</h2>
-    <form method="post" action="{% url 'comparison' %}">{% csrf_token %}<input type="hidden" name="patient_id" value="{{ group.patient.patient_id }}"><input type="hidden" name="location" value="{{ group.patient.location }}"><button>Compare across visits</button></form>
+    <form method="post" action="{% url 'comparison' %}">
+      {% csrf_token %}
+      <input type="hidden" name="patient_id" value="{{ group.patient.patient_id }}">
+      <input type="hidden" name="location" value="{{ group.patient.location }}">
+      {% for field in comparison_search_form %}{{ field.as_hidden }}{% endfor %}
+      <button>Compare across visits</button>
+    </form>
     {% for visit in group.visits %}<article class="photo-card">
     <h3>Visit {{ visit.visit_number }} · {{ visit.created_at|date:'d M Y, H:i' }}</h3>
     <p>{{ visit.created_at|date:'d M Y, H:i' }} · Age at visit: {{ visit.details.age }}{% if visit.details.opd_number %} · Aadhar/ABHA ID: {{ visit.details.opd_number }}{% endif %} · Case year: {{ visit.details.case_year }}<br>{{ visit.details.diagnosis }}</p>
