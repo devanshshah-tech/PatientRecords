@@ -95,6 +95,18 @@ def doctor_search(request):
         'patient_groups': list(groups.values()), 'searched': searched, 'comparison_search_form': comparison_search_form})
 
 
+def search_return_context(request):
+    search = DoctorSearchForm(request.POST if request.method == 'POST' else None,
+                             prefix='search', auto_id=False)
+    if not search.is_valid():
+        return {}
+    return {
+        'comparison_search_form': search,
+        'return_search_form': DoctorSearchForm(
+            initial={field.name: field.value() for field in search}, auto_id=False),
+    }
+
+
 def recent_dates(data=None):
     today = timezone.localdate(timezone=ZoneInfo('Asia/Kolkata'))
     return RecentVisitsForm(data if data is not None else {
@@ -124,7 +136,7 @@ def recent_visits(request):
 
 
 @login_required
-@require_GET
+@require_http_methods(['GET', 'POST'])
 def visit_detail(request, visit_id):
     if not can_review(request.user):
         raise PermissionDenied
@@ -148,7 +160,8 @@ def visit_detail(request, visit_id):
                 page_number = 1
             recent_url = reverse('recent_visits') + '?' + urlencode({
                 **{key: value.isoformat() for key, value in dates.cleaned_data.items()}, 'page': page_number})
-    return render(request, 'visit_detail.html', {'visit': first, 'submissions': submissions, 'recent_url': recent_url})
+    return render(request, 'visit_detail.html', {'visit': first, 'submissions': submissions,
+        'recent_url': recent_url, **search_return_context(request)})
 
 
 @login_required
@@ -200,11 +213,6 @@ def comparison(request):
     if lookup_data is not None and 'location' not in lookup_data:
         lookup_data['location'] = ANAND
     lookup_form = ComparisonLookupForm(lookup_data, initial={'location': ANAND})
-    comparison_search_form = DoctorSearchForm(request.POST if searched else None, prefix='search', auto_id=False)
-    return_search_form = None
-    if comparison_search_form.is_valid():
-        return_search_form = DoctorSearchForm(
-            initial={field.name: field.value() for field in comparison_search_form}, auto_id=False)
     if searched and lookup_form.is_valid():
         patient = Patient.objects.filter(**lookup_form.cleaned_data).first()
         if patient:
@@ -227,7 +235,7 @@ def comparison(request):
             AuditEvent.objects.create(actor=request.user, action='comparison', object_id=str(patient.pk))
     return render(request, 'comparison.html', {'patient': patient, 'photos': photos, 'selected': selected,
         'searched': searched, 'comparison_error': comparison_error, 'lookup_form': lookup_form,
-        'comparison_search_form': comparison_search_form, 'return_search_form': return_search_form})
+        **search_return_context(request)})
 
 
 @login_required

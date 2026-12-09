@@ -5,13 +5,7 @@
 <section class="card">
   <p class="eyebrow">Doctor workspace</p><h1>Compare visits</h1>
   <div class="actions">
-    {% if return_search_form %}
-    <form method="post" action="{% url 'doctor_search' %}">
-      {% csrf_token %}
-      {% for field in return_search_form %}{{ field.as_hidden }}{% endfor %}
-      <button class="secondary">Back to search results</button>
-    </form>
-    {% endif %}
+    {% include 'back_to_search.html' %}
     <a class="button secondary" href="{% url 'doctor_search' %}">Back to patient records</a>
     <a class="button secondary" href="{% url 'index' %}">Back to home</a>
   </div>
