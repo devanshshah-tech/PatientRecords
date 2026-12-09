@@ -14,6 +14,29 @@ from .access import can_submit
 from .models import Patient, Visit, Photo, AuditEvent
 
 
+def make_thumbnail(source):
+    try:
+        with Image.open(source, formats=['JPEG']) as image, BytesIO() as output:
+            if image.width * image.height > 20_000_000:
+                raise ValueError('Stored photograph exceeds thumbnail decode bounds.')
+            image.draft('RGB', (256, 256))
+            image.thumbnail((256, 256))
+            image.convert('RGB').save(output, format='JPEG', quality=72, optimize=True)
+            return output.getvalue()
+    except Image.DecompressionBombError as error:
+        raise ValueError('Stored photograph exceeds thumbnail decode bounds.') from error
+
+
+def photo_thumbnail(photo):
+    if photo.thumbnail is not None:
+        return photo.thumbnail
+    # Older records get a thumbnail on first access. Keep the original reference.
+    with photo.image.open('rb') as source:
+        thumbnail = make_thumbnail(source)
+    Photo.objects.filter(pk=photo.pk, thumbnail__isnull=True).update(thumbnail=thumbnail)
+    return thumbnail
+
+
 def compress_photos(files):
     if not 1 <= len(files) <= settings.MAX_PHOTOS_PER_VISIT:
         raise ValidationError('Capture between 1 and 10 photographs.')
@@ -108,7 +131,7 @@ def save_submission(user, details, photos):
                 opd_number=details['opd_number'], case_year=details['case_year'],
                 details={k: v for k, v in details.items() if k not in ('patient_id', 'consent_confirmed', 'submission_id')})
             for data in photos:
-                photo = Photo(visit=visit, size_bytes=len(data))
+                photo = Photo(visit=visit, size_bytes=len(data), thumbnail=make_thumbnail(BytesIO(data)))
                 photo.image.save('capture.jpg', ContentFile(data), save=False)
                 written.append((photo.image.storage, photo.image.name))
                 photo.save()

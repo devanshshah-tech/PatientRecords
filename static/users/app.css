@@ -13,6 +13,10 @@
     aspect-ratio: 1;
     max-width: 100%;
     background: #eef2ef;
+    overflow: auto;
+}
+.comparison-image-canvas {
+    aspect-ratio: 1;
 }
 .comparison .comparison-image img {
     display: block;
@@ -20,9 +24,20 @@
     height: 100%;
     max-height: none;
 }
-.comparison-rotation:not([hidden]) {
+.comparison-controls:not([hidden]) {
     display: flex;
     flex-wrap: wrap;
     gap: .5rem;
     margin-top: .5rem;
+    align-items: center;
+}
+.comparison-history {
+    margin: 1rem 0;
+}
+.comparison-history summary {
+    cursor: pointer;
+    font-weight: 700;
+}
+.comparison-history img[data-thumbnail]:not([src]) {
+    display: none;
 }

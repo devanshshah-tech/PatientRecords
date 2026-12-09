@@ -1,0 +1,20 @@
+<section class="comparison-visit">
+  <h3>Visit {{ group.list.0.visit.visit_number|default_if_none:"without a number" }} &middot; {{ group.grouper|date:'d M Y' }}</h3>
+  <div class="gallery">
+    {% for photo in group.list %}
+    <label class="photo-card">
+      <input type="checkbox" name="photos" value="{{ photo.pk }}"{% if photo in selected %} checked{% endif %}>
+      {% url 'private_thumbnail' photo.pk as thumbnail_url %}
+      {% if deferred %}
+        <img data-thumbnail="{{ thumbnail_url }}" alt="Clinical photograph" loading="lazy" decoding="async">
+        <noscript><img src="{{ thumbnail_url }}" alt="Clinical photograph" loading="lazy"></noscript>
+      {% else %}
+        <img src="{{ thumbnail_url }}" alt="Clinical photograph" loading="lazy" decoding="async">
+      {% endif %}
+      <span>{{ photo.visit.created_at|date:'d M Y, H:i' }}</span><br>
+      <span>{% if photo.visit.details.opd_number %}Aadhar/ABHA ID: {{ photo.visit.details.opd_number }} &middot; {% endif %}Case year: {{ photo.visit.details.case_year }}</span><br>
+      <span>{{ photo.visit.details.diagnosis }}</span>
+    </label>
+    {% endfor %}
+  </div>
+</section>

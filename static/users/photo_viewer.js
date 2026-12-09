@@ -6,28 +6,33 @@
   const stage = get('photo-viewer-stage'), image = get('photo-viewer-image');
   const status = get('photo-viewer-status'), caption = get('photo-viewer-caption');
   const minus = get('photo-zoom-out'), plus = get('photo-zoom-in'), fit = get('photo-fit');
+  const left = get('photo-rotate-left'), right = get('photo-rotate-right');
   const level = get('photo-zoom-level'), close = get('photo-viewer-close');
-  let zoom = 1, x = 0, y = 0, width = 0, height = 0, loaded = false;
+  let zoom = 1, rotation = 0, x = 0, y = 0, width = 0, height = 0, loaded = false;
   let opener = null, overflow = '', drag = null;
   function render() {
     const maxX = Math.max(0, (width * zoom - stage.clientWidth) / 2);
     const maxY = Math.max(0, (height * zoom - stage.clientHeight) / 2);
     x = Math.max(-maxX, Math.min(maxX, x));
     y = Math.max(-maxY, Math.min(maxY, y));
-    image.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+    image.style.transform = `translate(${x}px, ${y}px) rotate(${rotation}deg) scale(${zoom})`;
     level.textContent = `${Math.round(zoom * 100)}%`;
     minus.disabled = !loaded || zoom <= 1;
     plus.disabled = !loaded || zoom >= 6;
     fit.disabled = !loaded;
+    left.disabled = right.disabled = !loaded;
     stage.classList.toggle('is-zoomed', loaded && zoom > 1);
   }
   function size() {
     if (!loaded) return;
-    const ratio = Math.min(stage.clientWidth / image.naturalWidth, stage.clientHeight / image.naturalHeight);
-    width = image.naturalWidth * ratio;
-    height = image.naturalHeight * ratio;
-    image.style.width = `${width}px`;
-    image.style.height = `${height}px`;
+    const sideways = rotation % 180 !== 0;
+    const naturalWidth = sideways ? image.naturalHeight : image.naturalWidth;
+    const naturalHeight = sideways ? image.naturalWidth : image.naturalHeight;
+    const ratio = Math.min(stage.clientWidth / naturalWidth, stage.clientHeight / naturalHeight);
+    width = naturalWidth * ratio;
+    height = naturalHeight * ratio;
+    image.style.width = `${image.naturalWidth * ratio}px`;
+    image.style.height = `${image.naturalHeight * ratio}px`;
     render();
   }
   function changeZoom(value) {
@@ -51,7 +56,7 @@
     opener = link;
     overflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
-    zoom = 1; x = 0; y = 0; loaded = false;
+    zoom = 1; rotation = 0; x = 0; y = 0; loaded = false;
     image.hidden = true;
     caption.textContent = link.dataset.caption || '';
     status.textContent = 'Loading photograph…';
@@ -75,6 +80,15 @@
   });
   plus.addEventListener('click', () => changeZoom(zoom + 0.5));
   minus.addEventListener('click', () => changeZoom(zoom - 0.5));
+  function rotate(degrees) {
+    if (!loaded) return;
+    stopDrag();
+    rotation = (rotation + degrees + 360) % 360;
+    x = 0; y = 0;
+    size();
+  }
+  left.addEventListener('click', () => rotate(-90));
+  right.addEventListener('click', () => rotate(90));
   fit.addEventListener('click', () => { x = 0; y = 0; changeZoom(1); });
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => { event.preventDefault(); dialog.close(); });

@@ -13,4 +13,5 @@ urlpatterns = [
     path('doctor/', views.doctor_search, name='doctor_search'),
     path('doctor/visits/<int:visit_id>/', views.visit_detail, name='visit_detail'),
     path('photos/<uuid:photo_id>/', views.private_photo, name='private_photo'),
+    path('photos/<uuid:photo_id>/thumbnail/', views.private_photo, {'thumbnail': True}, name='private_thumbnail'),
 ]

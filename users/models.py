@@ -90,6 +90,7 @@ class Photo(models.Model):
     visit = models.ForeignKey(Visit, on_delete=models.PROTECT, related_name='photos')
     image = models.FileField(upload_to=photo_path)
     size_bytes = models.PositiveIntegerField()
+    thumbnail = models.BinaryField(null=True)
 
 
 class AuditEvent(models.Model):
