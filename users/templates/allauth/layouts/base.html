@@ -2,8 +2,10 @@
 <!DOCTYPE html>
 <html>
     <head>
+        <meta charset="utf-8">
         <meta http-equiv="X-UA-Compatible" content="IE=edge">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        {% include 'theme_assets.html' %}
         <title>
             {% block head_title %}
             {% endblock head_title %}
@@ -12,6 +14,8 @@
         {% endblock extra_head %}
     </head>
     <body>
+        {% include 'site_header.html' %}
+        <main>
         {% block body %}
             {% if messages and not disable_base_messages %}
                 <div>
@@ -74,6 +78,7 @@
             {% block content %}
             {% endblock content %}
         {% endblock body %}
+        </main>
         {% block extra_body %}
         {% endblock extra_body %}
     </body>

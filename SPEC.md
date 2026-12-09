@@ -127,3 +127,5 @@ Doctor search results and single-visit details display the intern name recorded 
 When visit details or comparison open from patient search results, Back to search results restores the submitted search fields and reruns the search. The filters travel in CSRF-protected POST forms and remain available when proceeding from visit details to comparison or changing the comparison selection. No search values appear in URLs or browser storage.
 
 Search and visit detail thumbnails open the viewer when clicked. Comparison thumbnails are clickable selection controls with a visible checked state. Visit numbers and dates appear in group headings. Per-photo visit details are omitted from the selection grid.
+
+The application header offers System, Light and Dark themes. System follows the device preference. The browser stores only the selected theme locally, without linking it to a user account. Theme colors apply to public, account and clinical screens, including form states and photograph surroundings. Themes do not alter photograph pixels. Django admin retains its built-in appearance control.
