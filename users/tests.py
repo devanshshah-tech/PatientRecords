@@ -461,12 +461,38 @@ class ClinicalWorkflowTests(TestCase):
         self.assertCountEqual(resumed.context['visits'], [first, second])
         self.assertNotContains(self.client.get(compare_url), 'Back to search results')
 
+    def test_visit_detail_restores_search_and_carries_filters_to_comparison(self):
+        visit = self.create_visit()
+        self.create_visit(patient_id='000002')
+        search_url = reverse('doctor_search')
+        visit_url = reverse('visit_detail', args=[visit.pk])
+        self.client.force_login(self.doctor)
+        filters = {'patient_id': '1', 'name_of_patient': 'Synthetic', 'diagnosis': 'injury',
+                   'location': '', 'opd_number': '', 'case_year': ''}
+        search = self.client.post(search_url, filters)
+        self.assertContains(search, f'<form method="post" action="{visit_url}">')
+        carried = {field.html_name: field.value() for field in search.context['comparison_search_form']}
+        details = self.client.post(visit_url, carried)
+        self.assertContains(details, 'Back to search results')
+        self.assertContains(details, 'name="patient_id" value="1"')
+        restored = {field.html_name: field.value() for field in details.context['return_search_form']}
+        self.assertEqual(restored, filters)
+        self.assertEqual(list(self.client.post(search_url, restored).context['visits']), [visit])
+
+        carried = {field.html_name: field.value() for field in details.context['comparison_search_form']}
+        comparison = self.client.post(reverse('comparison'), {
+            **carried, 'patient_id': visit.patient.patient_id, 'location': visit.patient.location})
+        self.assertContains(comparison, 'Back to search results')
+        self.assertEqual({field.html_name: field.value() for field in comparison.context['return_search_form']}, restored)
+        self.assertNotContains(self.client.get(visit_url), 'Back to search results')
+
     def test_single_visit_view_is_private_and_does_not_include_other_visit_photos(self):
         first = self.create_visit(age=24)
         second = self.create_visit(age=25)
         Visit.objects.filter(pk=second.pk).update(created_at=first.created_at + timedelta(days=1))
         url = reverse('visit_detail', args=[first.pk])
         self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, {'search-patient_id': '1'}).status_code, 403)
         self.client.force_login(self.doctor)
         response = self.client.get(url)
         self.assertContains(response, 'Age at visit: 24')
