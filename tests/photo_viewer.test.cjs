@@ -25,7 +25,8 @@ function browser() {
   }
   const ids = Object.fromEntries(['photo-viewer', 'photo-viewer-stage', 'photo-viewer-image',
     'photo-viewer-status', 'photo-viewer-caption', 'photo-zoom-out', 'photo-zoom-in',
-    'photo-fit', 'photo-zoom-level', 'photo-viewer-close'].map(id => [id, new Element()]));
+    'photo-fit', 'photo-rotate-left', 'photo-rotate-right', 'photo-zoom-level',
+    'photo-viewer-close'].map(id => [id, new Element()]));
   const document = new Element(), window = new Element();
   document.documentElement = {style: {overflow: 'auto'}};
   document.getElementById = id => ids[id];
@@ -56,24 +57,41 @@ test('zoom and mouse/touch pointer pan stay bounded; fit and resize work', () =>
   const stage = b.ids['photo-viewer-stage'];
   stage.emit('pointerdown', {button: 0, pointerId: 4, clientX: 0, clientY: 0});
   stage.emit('pointermove', {pointerId: 4, clientX: 5000, clientY: -5000});
-  assert.equal(b.image.style.transform, 'translate(400px, -300px) scale(2)');
+  assert.equal(b.image.style.transform, 'translate(400px, -300px) rotate(0deg) scale(2)');
   stage.emit('pointercancel', {pointerId: 4}); assert.equal(stage.pointer, undefined);
   for (let i = 0; i < 20; i++) b.ids['photo-zoom-in'].emit('click');
   assert.equal(b.ids['photo-zoom-level'].textContent, '600%');
   assert.equal(b.ids['photo-zoom-in'].disabled, true);
   stage.clientWidth = 400; b.window.emit('resize'); assert.equal(b.image.style.width, '400px');
-  b.ids['photo-fit'].emit('click'); assert.equal(b.image.style.transform, 'translate(0px, 0px) scale(1)');
+  b.ids['photo-fit'].emit('click'); assert.equal(b.image.style.transform, 'translate(0px, 0px) rotate(0deg) scale(1)');
   b.ids['photo-zoom-out'].emit('click'); assert.equal(b.ids['photo-zoom-level'].textContent, '100%');
 });
 test('keyboard zoom/pan, Escape and load failure retain usable exit', () => {
   const b = browser(); b.open(); b.image.emit('load'); const dialog = b.ids['photo-viewer'];
   dialog.emit('keydown', {key: '+'}); dialog.emit('keydown', {key: 'ArrowLeft'});
-  assert.equal(b.image.style.transform, 'translate(50px, 0px) scale(1.5)');
+  assert.equal(b.image.style.transform, 'translate(50px, 0px) rotate(0deg) scale(1.5)');
   dialog.emit('keydown', {key: '0'}); assert.equal(b.ids['photo-zoom-level'].textContent, '100%');
   dialog.emit('cancel'); assert.equal(dialog.open, false);
   b.open(); b.image.emit('error'); assert.match(b.ids['photo-viewer-status'].textContent, /try again/);
   assert.equal(b.ids['photo-zoom-in'].disabled, true);
   b.ids['photo-viewer-close'].emit('click'); assert.equal(dialog.open, false);
+});
+test('rotation fits the new orientation and resets when another photo opens', () => {
+  const b = browser();
+  b.open();
+  assert.equal(b.ids['photo-rotate-right'].disabled, true);
+  b.image.emit('load');
+  b.ids['photo-rotate-right'].emit('click');
+  assert.equal(b.image.style.width, '600px');
+  assert.equal(b.image.style.height, '450px');
+  assert.match(b.image.style.transform, /rotate\(90deg\)/);
+  b.ids['photo-rotate-left'].emit('click');
+  assert.equal(b.image.style.width, '800px');
+  b.ids['photo-rotate-left'].emit('click');
+  b.ids['photo-viewer-close'].emit('click');
+  b.open();
+  b.image.emit('load');
+  assert.match(b.image.style.transform, /rotate\(0deg\)/);
 });
 test('external and modified links retain normal navigation', () => {
   const b = browser(); b.link.path = 'https://external.example/photos/11111111-1111-4111-8111-111111111111/';

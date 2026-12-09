@@ -2,7 +2,7 @@ import datetime
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 from django.core.paginator import Paginator
-from django.db.models import Count, F
+from django.db.models import Count, F, Prefetch
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 import logging
@@ -17,7 +17,7 @@ from .access import can_review, can_submit
 from .forms import PatientDetailsForm, DoctorSearchForm, ComparisonLookupForm, RecentVisitsForm
 from .case_numbers import ANAND
 from .models import Patient, Photo, AuditEvent, Visit
-from .services import compress_photos, save_submission
+from .services import compress_photos, photo_thumbnail, save_submission
 from .identity import display_name, display_role
 from .drive_storage import DriveStorageError
 from django.http import HttpResponse, JsonResponse
@@ -74,7 +74,8 @@ def doctor_search(request):
     visits = []
     searched = request.method == 'POST' and form.is_valid()
     if searched:
-        query = Visit.objects.select_related('patient').prefetch_related('photos')
+        query = Visit.objects.select_related('patient').prefetch_related(
+            Prefetch('photos', queryset=Photo.objects.defer('thumbnail')))
         for key, value in form.cleaned_data.items():
             if value:
                 lookup = ('patient__patient_id' if key == 'patient_id' else 'patient__location') if key in ('patient_id', 'location') else (
@@ -130,7 +131,8 @@ def visit_detail(request, visit_id):
     lower = datetime.datetime.combine(day, datetime.time.min, tzinfo=clinic_zone)
     submissions = list(Visit.objects.filter(patient=visit.patient, created_at__gte=lower,
         created_at__lt=lower + datetime.timedelta(days=1)).order_by(
-            F('visit_number').asc(nulls_last=True), 'created_at', 'pk').prefetch_related('photos'))
+            F('visit_number').asc(nulls_last=True), 'created_at', 'pk').prefetch_related(
+                Prefetch('photos', queryset=Photo.objects.defer('thumbnail'))))
     first = submissions[0]
     AuditEvent.objects.create(actor=request.user, action='visit_view', object_id=str(visit.pk))
     recent_url = ''
@@ -198,9 +200,9 @@ def comparison(request):
     if searched and lookup_form.is_valid():
         patient = Patient.objects.filter(**lookup_form.cleaned_data).first()
         if patient:
-            photos = (Photo.objects.filter(visit__patient=patient).select_related('visit')
+            photos = (Photo.objects.filter(visit__patient=patient).select_related('visit').defer('thumbnail')
                 .annotate(clinic_day=TruncDate('visit__created_at', tzinfo=ZoneInfo('Asia/Kolkata')))
-                .order_by('clinic_day', F('visit__visit_number').asc(nulls_last=True), 'visit__created_at', 'pk'))
+                .order_by('-clinic_day', F('visit__visit_number').asc(nulls_last=True), 'visit__created_at', 'pk'))
             try:
                 ids = [uuid.UUID(i) for i in request.POST.getlist('photos')]
             except ValueError:
@@ -221,14 +223,18 @@ def comparison(request):
 
 @login_required
 @require_http_methods(['GET'])
-def private_photo(request, photo_id):
+def private_photo(request, photo_id, thumbnail=False):
     if not can_review(request.user):
         raise PermissionDenied
-    photo = get_object_or_404(Photo, pk=photo_id)
+    photos = Photo.objects.all() if thumbnail else Photo.objects.defer('thumbnail')
+    photo = get_object_or_404(photos, pk=photo_id)
     AuditEvent.objects.create(actor=request.user, action='photo_view', object_id=str(photo.pk))
     try:
-        response = FileResponse(photo.image.open('rb'), content_type='image/jpeg')
-    except DriveStorageError:
+        if thumbnail:
+            response = HttpResponse(bytes(photo_thumbnail(photo)), content_type='image/jpeg')
+        else:
+            response = FileResponse(photo.image.open('rb'), content_type='image/jpeg')
+    except (OSError, ValueError):
         return HttpResponse('Photo storage is temporarily unavailable. Please try again later.', status=503)
     response['Content-Disposition'] = 'inline; filename="clinical-photo.jpg"'
     return response

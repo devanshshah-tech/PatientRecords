@@ -116,6 +116,7 @@ class ClinicalWorkflowTests(TestCase):
         photo = self.create_visit().photos.get()
         url = reverse('private_photo', args=[photo.pk])
         self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.get(reverse('private_thumbnail', args=[photo.pk])).status_code, 403)
         self.client.logout()
         self.assertEqual(self.client.get(url).status_code, 302)
         self.client.force_login(self.doctor)
@@ -130,6 +131,29 @@ class ClinicalWorkflowTests(TestCase):
         with self.assertRaises(ValueError):
             _ = photo.image.url
         self.assertEqual(self.client.get('/media/' + photo.image.name).status_code, 404)
+
+    def test_private_thumbnail_is_small_and_reuses_backfilled_bytes(self):
+        jpeg = compress_photos([synthetic_photo(size=(1024, 512))])[0]
+        photo = save_submission(self.intern, submission(), [jpeg]).photos.get()
+        url = reverse('private_thumbnail', args=[photo.pk])
+        self.client.force_login(self.doctor)
+        with patch.object(photo.image.storage, 'open', side_effect=OSError) as original:
+            response = self.client.get(url)
+        original.assert_not_called()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Cache-Control'], 'no-store, private')
+        with Image.open(BytesIO(response.content)) as image:
+            self.assertEqual(image.size, (256, 128))
+            self.assertFalse(image.getexif())
+
+        Photo.objects.filter(pk=photo.pk).update(thumbnail=None)
+        with patch.object(photo.image.storage, 'open', side_effect=OSError):
+            self.assertEqual(self.client.get(url).status_code, 503)
+        self.assertTrue(Photo.objects.filter(pk=photo.pk, thumbnail__isnull=True).exists())
+        self.assertEqual(self.client.get(url).content, response.content)
+        with patch.object(photo.image.storage, 'open', side_effect=OSError) as original:
+            self.assertEqual(self.client.get(url).content, response.content)
+        original.assert_not_called()
 
     def test_consent_required_on_server(self):
         data = submission(consent_confirmed=False)
@@ -215,7 +239,8 @@ class ClinicalWorkflowTests(TestCase):
                         side_effect=['first_synthetic_file', DriveStorageError('second upload failed')]), \
                     patch('users.drive_storage.PrivateDriveStorage.delete') as cleanup:
                 with self.assertRaises(DriveStorageError):
-                    save_submission(self.intern, submission(patient_id=case), [b'synthetic-photo-one', b'synthetic-photo-two'])
+                    save_submission(self.intern, submission(patient_id=case),
+                                    compress_photos([synthetic_photo(), synthetic_photo()]))
                 cleanup.assert_called_once_with('drive/first_synthetic_file')
             self.assertFalse(Visit.objects.exists())
             self.assertFalse(Photo.objects.exists())
@@ -397,6 +422,8 @@ class ClinicalWorkflowTests(TestCase):
         self.assertContains(response, 'class="comparison-visit"', count=1)
         self.assertContains(response, 'Rotate left', count=2)
         self.assertContains(response, 'Rotate right', count=2)
+        self.assertContains(response, 'Zoom in', count=2)
+        self.assertContains(response, 'Zoom out', count=2)
         self.assertNotContains(response, 'users/photo_viewer.js')
         self.assertNotContains(response, 'data-photo-viewer')
         self.assertEqual(response['Cache-Control'], 'no-store, private')
@@ -451,6 +478,25 @@ class ClinicalWorkflowTests(TestCase):
         self.assertEqual(historical.visit_number, 2)
         response = self.client.post(reverse('comparison'), {'patient_id': first.patient.patient_id})
         self.assertContains(response, 'class="comparison-visit"', count=2)
+
+    def test_comparison_defers_older_thumbnails_but_can_select_them(self):
+        visits = [self.create_visit() for _ in range(3)]
+        for index, visit in enumerate(visits, start=1):
+            Visit.objects.filter(pk=visit.pk).update(visit_number=index,
+                created_at=datetime(2026, 1, index, tzinfo=datetime_timezone.utc))
+        photos = [visit.photos.get() for visit in visits]
+        self.client.force_login(self.doctor)
+        url = reverse('comparison')
+        data = {'patient_id': '000001'}
+        response = self.client.post(url, data)
+        self.assertEqual(list(response.context['photos']), list(reversed(photos)))
+        self.assertContains(response, '<details class="comparison-history">')
+        oldest_thumbnail = reverse('private_thumbnail', args=[photos[0].pk])
+        self.assertContains(response, f'data-thumbnail="{oldest_thumbnail}"')
+        for photo in photos:
+            self.assertNotContains(response, reverse('private_photo', args=[photo.pk]) + '"')
+        response = self.client.post(url, {**data, 'photos': [photos[0].pk, photos[2].pk]})
+        self.assertEqual(response.context['selected'], [photos[2], photos[0]])
 
     def test_fetch_success_message_survives_navigation_and_failures_preserve_form_errors(self):
         data = submission()
@@ -897,7 +943,7 @@ class ClinicalWorkflowTests(TestCase):
         response = self.client.post(reverse('comparison'), {'patient_id': first.patient.patient_id})
         self.assertContains(response, 'class="comparison-visit"', count=2)
         self.assertEqual(list(response.context['photos']),
-                         [first.photos.get(), retake.photos.get(), followup.photos.get()])
+                         [followup.photos.get(), first.photos.get(), retake.photos.get()])
 
     @override_settings(PHOTO_STORAGE='drive')
     def test_location_folder_names_use_first_visit_and_retry_is_stable(self):
