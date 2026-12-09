@@ -123,3 +123,7 @@ Public homepage and shared navigation identify the app as Patient Records, match
 CI must verify that declared requirements.txt constraints are compatible with requirements.lock before tests. Exact-version dependency updates must update both files so CI and deployment exercise the proposed version; passing tests on stale locked dependencies is not upgrade validation.
 
 Doctor search results and single-visit details display the intern name recorded on each visit.
+
+When comparison opens from patient search results, Back to search results restores the submitted search fields and reruns the search. The filters travel in CSRF-protected POST forms and remain available after changing the comparison selection. No search values appear in URLs or browser storage.
+
+Search and visit detail thumbnails open the viewer when clicked. Comparison thumbnails are clickable selection controls with a visible checked state. Visit numbers and dates appear in group headings. Per-photo visit details are omitted from the selection grid.
