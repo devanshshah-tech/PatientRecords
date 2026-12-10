@@ -5,11 +5,14 @@
   <h1>Activate platform administrator access</h1>
   {% if mfa_verified %}
     <form method="post">{% csrf_token %}<button>Activate access</button></form>
-  {% elif not authenticator_active and recent_google_signin %}
-    <p>Set up an authenticator, then sign out and sign in again with its code.</p>
+  {% elif authenticator_active %}
+    {% url 'enroll_platform_admin' as enrollment_url %}
+    <a class="button" href="{% url 'mfa_reauthenticate' %}?next={{ enrollment_url|urlencode }}">Verify with authenticator</a>
+  {% elif recent_google_signin %}
+    <p>Set up your authenticator and confirm with its code to save your recovery codes. Then return here to activate access.</p>
     <a class="button" href="{% url 'mfa_activate_totp' %}">Set up authenticator</a>
   {% else %}
-    <p>Sign out and sign in again with your invited Google account{% if authenticator_active %} and an authenticator code{% endif %}.</p>
+    <p>Sign out and sign in again with your invited Google account to set up your authenticator.</p>
     <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button>Sign out</button></form>
   {% endif %}
   <a href="{% url 'index' %}">Back to home</a>

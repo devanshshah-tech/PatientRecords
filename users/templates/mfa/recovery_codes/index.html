@@ -1,0 +1,30 @@
+{% extends "mfa/recovery_codes/base.html" %}
+{% load static %}
+{% block content %}
+  <h1>Recovery codes</h1>
+  {% if can_view_codes %}
+    <p>Save these recovery codes in a secure place. Each code can be used once if you lose access to your authenticator.{% if MFA_RECOVERY_CODES_SHOW_ONCE %} This is the only time this set will be shown.{% endif %}</p>
+    <label for="recovery_codes">Unused recovery codes</label>
+    <textarea id="recovery_codes" rows="{{ unused_codes|length }}" readonly spellcheck="false">{{ unused_codes|join:"&#10;" }}</textarea>
+    {% if MFA_RECOVERY_CODES_SHOW_ONCE %}
+      <p><label><input type="checkbox" id="codes_saved"> I have saved my recovery codes</label></p>
+    {% endif %}
+  {% else %}
+    <p>{{ unused_codes|length }} of {{ total_count }} recovery codes are unused. Generate a new set if you no longer have the saved codes.</p>
+  {% endif %}
+  {% if can_generate_codes %}
+    <a class="button secondary" href="{% url 'mfa_generate_recovery_codes' %}">Generate new codes</a>
+  {% endif %}
+  {% if can_download_codes %}
+    <a class="button secondary" href="{% url 'mfa_download_recovery_codes' %}">Download codes</a>
+  {% endif %}
+  <a class="button secondary" href="{% url 'index' %}">Back to home</a>
+{% endblock %}
+{% block extra_body %}
+  {{ block.super }}
+  <script src="{% static 'mfa/js/recovery_codes.js' %}"></script>
+  <script src="{% static 'account/js/onload.js' %}"></script>
+  <script data-allauth-onload="allauth.recoveryCodes.forms.viewForm" type="application/json">{
+    "ids": {"saveConfirmation": "codes_saved", "recoveryCodes": "recovery_codes"}
+  }</script>
+{% endblock %}
