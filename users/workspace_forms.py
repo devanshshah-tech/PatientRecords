@@ -4,9 +4,10 @@ from django import forms
 from django.utils import timezone
 from PIL import Image, ImageOps
 
+from .access import can_review
 from .models import Hospital, HospitalAssignment, HospitalEvent, HospitalMembership, HospitalSite
 from .forms import PatientDetailsForm
-from .workspace_access import capture_assignments
+from .workspace_access import capture_assignments, treating_doctors
 
 
 class CreateHospitalForm(forms.ModelForm):
@@ -142,6 +143,40 @@ class AssignmentForm(forms.ModelForm):
         start, end = data.get('starts_at'), data.get('ends_at')
         if start and end and end <= start:
             self.add_error('ends_at', 'Choose an end after the start.')
+        return data
+
+
+class TreatingDoctorChoice(forms.ModelChoiceField):
+    def label_from_instance(self, doctor):
+        return doctor.clinical_name or doctor.user.get_full_name() or 'Doctor'
+
+
+class AnandCaptureForm(PatientDetailsForm):
+    treating_doctor = TreatingDoctorChoice(queryset=HospitalMembership.objects.none(), label='Treating doctor')
+
+    def __init__(self, data=None, *, hospital, user):
+        doctors = treating_doctors(hospital).select_related('user').order_by(
+            'clinical_name', 'user__first_name', 'user__last_name', 'pk')
+        default = hospital.default_doctor_id
+        if default and not doctors.filter(pk=default).exists():
+            default = None
+        if data is not None and 'treating_doctor' not in data and default:
+            data = data.copy()
+            data['treating_doctor'] = default
+        super().__init__(data, initial={'treating_doctor': default})
+        self.fields['treating_doctor'].queryset = doctors
+        self.order_fields(['treating_doctor'])
+        tf_doctor = hospital.legacy_tf_doctor_id
+        self.tf_doctor_id = (tf_doctor if not can_review(user) and tf_doctor
+                             and doctors.filter(pk=tf_doctor).exists() else None)
+        self.show_tf_option = (self.tf_doctor_id is not None and
+                               str(self['treating_doctor'].value()) == str(self.tf_doctor_id))
+
+    def clean(self):
+        data = super().clean()
+        doctor = data.get('treating_doctor')
+        if data.get('tf_shift') and (doctor is None or doctor.pk != self.tf_doctor_id):
+            raise forms.ValidationError('Tribhuvandas Foundation is available only for the authorized treating doctor.')
         return data
 
 

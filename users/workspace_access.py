@@ -183,3 +183,9 @@ def capture_assignments(member, now=None):
     if member.role == HospitalMembership.Role.INTERN:
         return assignments.filter(intern=member)
     return assignments.none()
+
+
+def treating_doctors(hospital):
+    return hospital.memberships.filter(
+        active=True, user__is_active=True, hospital__active=True, can_treat=True,
+    ).exclude(role=HospitalMembership.Role.INTERN)
