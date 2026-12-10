@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
+from .case_numbers import LOCATION_CHOICES
 
 
 def validate_time_zone(value):
@@ -28,8 +29,12 @@ class Hospital(models.Model):
     active = models.BooleanField(default=True)
     logo = models.BinaryField(null=True)
     legacy_drive_authorized = models.BooleanField(default=False)
+    legacy_capture_location = models.CharField(max_length=32, choices=LOCATION_CHOICES,
+                                               unique=True, null=True, blank=True)
     default_doctor = models.ForeignKey('HospitalMembership', on_delete=models.SET_NULL, null=True, blank=True,
                                        related_name='+')
+    legacy_tf_doctor = models.ForeignKey('HospitalMembership', on_delete=models.SET_NULL, null=True, blank=True,
+                                         related_name='+')
 
     def __str__(self):
         return self.name

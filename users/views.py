@@ -20,14 +20,14 @@ from .forms import (
     HospitalDoctorSearchForm, HospitalComparisonForm,
 )
 from .case_numbers import ANAND
-from .models import Patient, Photo, AuditEvent, Visit, HospitalDriveConnection, HospitalMembership
+from .models import Patient, Photo, AuditEvent, Visit, Hospital, HospitalDriveConnection, HospitalMembership
 from .services import compress_photos, open_photo, photo_thumbnail, save_submission
 from .workspace_access import (
     active_memberships, allowed_visits, can_manage_staff, can_review_hospital_visits, capture_assignments, clinical_membership,
     platform_selected_hospital, platform_status,
     workspace_display_role,
 )
-from .workspace_forms import HospitalCaptureForm
+from .workspace_forms import AnandCaptureForm, HospitalCaptureForm
 from .identity import display_name, display_role
 from .drive_storage import DriveStorageError
 from django.http import HttpResponse, JsonResponse
@@ -265,7 +265,11 @@ def submit_patient_details(request, hospital_id=None):
     if (member and not capture_assignments(member).exists()) or (member is None and not can_submit(request.user)):
         raise PermissionDenied('Your submission access is not active. Contact your administrator.')
     post = request.POST if request.method == 'POST' else None
-    form = HospitalCaptureForm(post, member=member) if member else PatientDetailsForm(post)
+    if member:
+        form = HospitalCaptureForm(post, member=member)
+    else:
+        anand = Hospital.objects.defer('logo').filter(legacy_capture_location=ANAND).first()
+        form = AnandCaptureForm(post, hospital=anand, user=request.user) if anand else PatientDetailsForm(post)
     if request.method == 'POST' and form.is_valid():
         try:
             photos = compress_photos(request.FILES.getlist('patient_images'))

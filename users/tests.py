@@ -23,7 +23,7 @@ from django.utils import timezone
 from .access import can_submit
 from .adapters import ClosedAccountAdapter, InvitedSocialAdapter
 from .admin import AccessForm
-from .models import Patient, Visit, Photo, InternAccess, AuditEvent, one_year_from_now
+from .models import Hospital, HospitalMembership, Patient, Visit, Photo, InternAccess, AuditEvent, one_year_from_now
 from .services import compress_photos, save_submission
 
 
@@ -337,6 +337,49 @@ class ClinicalWorkflowTests(TestCase):
         self.assertEqual(response['Cache-Control'], 'no-store, private')
         self.doctor.user_permissions.clear()
         self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_original_anand_capture_only_allows_the_visiting_doctor_to_use_tf(self):
+        from .case_numbers import ANAND, TF
+        hospital = Hospital.objects.create(name='Synthetic Anand', legacy_capture_location=ANAND)
+        other_hospital = Hospital.objects.create(name='Synthetic other')
+        visiting = HospitalMembership.objects.create(hospital=hospital, user=self.doctor, google_subject='visit-doctor',
+            role='owner', can_treat=True, clinical_name='Dr. Default')
+        another_user = get_user_model().objects.create_user('other-clinician')
+        another = HospitalMembership.objects.create(hospital=hospital, user=another_user,
+            google_subject='another-doctor', role='doctor', can_treat=True, clinical_name='Dr. Other')
+        foreign = HospitalMembership.objects.create(hospital=other_hospital, user=another_user,
+            google_subject='another-doctor', role='doctor', can_treat=True, clinical_name='Dr. Outside')
+        hospital.default_doctor = visiting
+        hospital.legacy_tf_doctor = visiting
+        hospital.save(update_fields=['default_doctor', 'legacy_tf_doctor'])
+        url = reverse('submit_patient_details')
+        page = self.client.get(url)
+        self.assertEqual(page.context['form'].initial['treating_doctor'], visiting.pk)
+        self.assertContains(page, 'This visit is at Tribhuvandas Foundation')
+        self.assertContains(page, 'Leave unticked for Anand Hospital.')
+        self.assertContains(page, 'Dr. Other')
+        self.assertNotContains(page, 'Dr. Outside')
+
+        rejected = self.client.post(url, submission(treating_doctor=another.pk, tf_shift=True,
+                                                    patient_images=synthetic_photo()))
+        self.assertContains(rejected, 'Tribhuvandas Foundation is available only for the authorized treating doctor.')
+        self.assertContains(rejected, f'data-doctor-id="{visiting.pk}" hidden')
+        self.assertFalse(Visit.objects.exists())
+        self.assertContains(self.client.post(url, submission(treating_doctor=foreign.pk, patient_images=synthetic_photo())),
+                            'Select a valid choice')
+        self.assertFalse(Visit.objects.exists())
+        self.assertEqual(self.client.post(url, submission(treating_doctor=another.pk, patient_images=synthetic_photo()),
+                                         HTTP_ACCEPT='application/json').status_code, 201)
+        self.assertEqual(self.client.post(url, submission(treating_doctor=visiting.pk, tf_shift=True,
+                                         patient_images=synthetic_photo()), HTTP_ACCEPT='application/json').status_code, 201)
+        self.assertTrue(Visit.objects.filter(patient__location=ANAND, treating_doctor=another).exists())
+        self.assertTrue(Visit.objects.filter(patient__location=TF, treating_doctor=visiting).exists())
+        self.client.force_login(self.doctor)
+        self.assertNotContains(self.client.get(url), 'This visit is at Tribhuvandas Foundation')
+        self.assertContains(self.client.post(url, submission(treating_doctor=visiting.pk, tf_shift=True,
+                            patient_images=synthetic_photo())),
+                            'Tribhuvandas Foundation is available only for the authorized treating doctor.')
+        self.assertEqual(Visit.objects.filter(patient__location=TF).count(), 1)
 
     def test_recent_visits_today_uses_india_midnight_and_latest_first(self):
         from .case_numbers import TF

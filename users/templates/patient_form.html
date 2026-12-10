@@ -10,13 +10,24 @@
   {% elif not uploads_enabled %}<p class="notice">Camera preview is available for testing with objects only. Visits and photographs cannot be saved yet.</p>{% endif %}
   <form id="patient-form" method="post" data-uploads-enabled="{{ uploads_enabled|yesno:'true,false' }}" action="{{ capture_url }}">
     {% csrf_token %}
-    {% if form.assignment %}
-      {{ form.assignment.as_field_group }}
+    {% if form.assignment or form.treating_doctor %}
+      {% if form.assignment %}
+        {{ form.assignment.as_field_group }}
+      {% else %}
+        {{ form.treating_doctor.as_field_group }}
+        {% if form.tf_doctor_id %}
+          <div id="tf-visit-option" data-doctor-id="{{ form.tf_doctor_id|stringformat:'s' }}"{% if not form.show_tf_option %} hidden{% endif %}>
+            {{ form.tf_shift.as_field_group }}
+          </div>
+        {% endif %}
+      {% endif %}
       {{ form.non_field_errors }}
       {% for field in form.hidden_fields %}{{ field }}{% endfor %}
       <div id="visit-details">
       {% for field in form.visible_fields %}
-        {% if field.name != 'assignment' %}<div class="capture-field">{{ field.as_field_group }}</div>{% endif %}
+        {% if field.name != 'assignment' and field.name != 'treating_doctor' and field.name != 'tf_shift' %}
+          <div class="capture-field">{{ field.as_field_group }}</div>
+        {% endif %}
       {% endfor %}
     {% else %}
       {{ form.as_p }}
@@ -33,10 +44,10 @@
       <div id="photo-previews" class="gallery"></div>
     </fieldset>
     <p id="submit-status" role="alert" aria-live="assertive" tabindex="-1"></p>
-    <div class="actions"><button id="submit-button"{% if not uploads_enabled %} disabled{% endif %}>Save patient visit</button>{% if not form.assignment %}<a href="{{ home_url }}">Back</a>{% endif %}</div>
-    {% if form.assignment %}</div><a href="{{ home_url }}">Back</a>{% endif %}
+    <div class="actions"><button id="submit-button"{% if not uploads_enabled %} disabled{% endif %}>Save patient visit</button>{% if not form.assignment and not form.treating_doctor %}<a href="{{ home_url }}">Back</a>{% endif %}</div>
+    {% if form.assignment or form.treating_doctor %}</div><a href="{{ home_url }}">Back</a>{% endif %}
   </form>
 </section>
 <script src="{% static 'users/camera.js' %}" defer></script>
-{% if form.assignment %}<script src="{% static 'users/doctor_selection.js' %}" defer></script>{% endif %}
+{% if form.assignment or form.treating_doctor %}<script src="{% static 'users/doctor_selection.js' %}" defer></script>{% endif %}
 {% endblock %}
