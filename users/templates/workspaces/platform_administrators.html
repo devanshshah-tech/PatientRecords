@@ -18,6 +18,8 @@
     <form method="post" action="{% url 'revoke_platform_invitation' entry.pk %}">
       {% csrf_token %}<button class="secondary">Revoke invitation</button>
     </form>
+    {% elif entry.pk != acting_id %}
+      <a class="button secondary" href="{% url 'revoke_platform_administrator' entry.pk %}">Revoke access</a>
     {% endif %}
   {% endfor %}
 </section>

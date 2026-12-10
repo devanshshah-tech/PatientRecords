@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -107,7 +108,10 @@ def enroll_platform_admin(request):
 @login_required
 @require_http_methods(['GET', 'POST'])
 def platform_administrators(request):
-    if not is_platform_admin(request):
+    subjects = verified_google_accounts(request).values()
+    acting_id = PlatformAdministrator.objects.filter(active=True, google_subject__in=subjects).values_list(
+        'pk', flat=True).first()
+    if acting_id is None:
         raise PermissionDenied
     if response := mfa_required(request):
         return response
@@ -127,6 +131,7 @@ def platform_administrators(request):
                 return redirect('platform_administrators')
     return render(request, 'workspaces/platform_administrators.html', {
         'form': form, 'administrators': PlatformAdministrator.objects.filter(active=True).order_by('email'),
+        'acting_id': acting_id,
     })
 
 
@@ -143,6 +148,36 @@ def revoke_platform_invitation(request, invitation_id):
         entry.active = False
         entry.save(update_fields=['active'])
         audit(request, 'platform_admin_invitation_revoked', object_id=entry.pk)
+    return redirect('platform_administrators')
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+@transaction.atomic
+def revoke_platform_administrator(request, administrator_id):
+    subjects = verified_google_accounts(request).values()
+    enrolled = PlatformAdministrator.objects.filter(active=True, google_subject__isnull=False)
+    if request.method == 'POST':
+        # Lock both records in the same order so simultaneous revocations
+        # cannot remove the authority of both acting administrators.
+        enrolled = enrolled.select_for_update()
+    entries = {entry.pk: entry for entry in enrolled.filter(
+        Q(pk=administrator_id) | Q(google_subject__in=subjects)).order_by('pk')}
+    if not any(entry.google_subject in subjects for entry in entries.values()):
+        raise PermissionDenied
+    if response := mfa_required(request):
+        return response
+    target = entries.get(administrator_id)
+    if target is None:
+        raise Http404
+    if target.google_subject in subjects:
+        raise PermissionDenied
+    if request.method == 'GET':
+        return render(request, 'workspaces/platform_revoke.html', {'target': target})
+    target.active = False
+    target.save(update_fields=['active'])
+    audit(request, 'platform_admin_revoked', object_id=target.pk)
+    messages.success(request, 'Platform administrator access revoked.')
     return redirect('platform_administrators')
 
 
