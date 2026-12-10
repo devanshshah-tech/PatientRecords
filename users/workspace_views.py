@@ -17,7 +17,8 @@ from .models import (
 from .workspace_access import (
     active_memberships, can_manage_staff, can_review_hospital_visits, capture_assignments, clinical_membership,
     has_workspace_mfa, is_platform_admin,
-    pending_platform_admin, recent_admin_google_signin, verified_google_accounts, workspace_membership,
+    pending_platform_admin, platform_selected_hospital, recent_admin_google_signin, verified_google_accounts,
+    workspace_membership,
 )
 from .workspace_forms import (
     AssignmentForm, CreateHospitalForm, EventForm, HospitalSettingsForm, InvitationForm, MembershipForm,
@@ -244,17 +245,25 @@ def platform_hospital_access(request, hospital_id):
 @login_required
 @require_GET
 def hospital_home(request, hospital_id):
-    member = workspace_membership(request, hospital_id)
+    platform_hospital = platform_selected_hospital(request, hospital_id)
+    if platform_hospital:
+        hospital = platform_hospital
+        member = active_memberships(request).filter(hospital=hospital).first()
+    else:
+        member = workspace_membership(request, hospital_id)
+        hospital = member.hospital
     clinical = settings.HOSPITAL_WORKSPACES_ENABLED
-    return render(request, 'workspaces/home.html', {'hospital': member.hospital, 'member': member,
-        'manage_staff': can_manage_staff(member), 'can_review_visits': clinical and can_review_hospital_visits(member),
-        'can_capture': clinical and capture_assignments(member).exists()})
+    return render(request, 'workspaces/home.html', {'hospital': hospital, 'member': member,
+        'from_platform': bool(platform_hospital),
+        'manage_staff': member is not None and can_manage_staff(member),
+        'can_review_visits': clinical and (bool(platform_hospital) or can_review_hospital_visits(member)),
+        'can_capture': clinical and member is not None and capture_assignments(member).exists()})
 
 
 @login_required
 @require_GET
 def hospital_logo(request, hospital_id):
-    hospital = workspace_membership(request, hospital_id).hospital
+    hospital = platform_selected_hospital(request, hospital_id) or workspace_membership(request, hospital_id).hospital
     if not hospital.logo:
         raise Http404
     return HttpResponse(bytes(hospital.logo), content_type='image/jpeg')

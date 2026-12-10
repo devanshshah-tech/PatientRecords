@@ -85,7 +85,7 @@ class HospitalWorkspaceTests(TestCase):
         self.assertEqual(response.status_code, 302)
         hospital = Hospital.objects.get(name='Synthetic Client')
         self.assertTrue(HospitalInvitation.pending().filter(hospital=hospital, email=self.other_owner.email).exists())
-        self.assertEqual(self.client.get(reverse('hospital_home', args=[hospital.pk])).status_code, 404)
+        self.assertContains(self.client.get(reverse('hospital_home', args=[hospital.pk])), 'Read-only clinical access')
         self.assertEqual(self.client.get('/accounts/password/reset/').status_code, 404)
 
     @override_settings(HOSPITAL_WORKSPACES_ENABLED=False)
@@ -294,6 +294,55 @@ class HospitalWorkspaceTests(TestCase):
         self.assertEqual(self.client.get(logo_url)['Content-Type'], 'image/jpeg')
         self.login(self.other_owner, mfa=True)
         self.assertEqual(self.client.get(logo_url).status_code, 404)
+
+    def test_platform_dashboard_and_selected_hospital_read_only_access(self):
+        operator = self.user('platform-reviewer', mfa=True)
+        operator.is_staff = True
+        operator.save(update_fields=['is_staff'])
+        review_permission = Permission.objects.get(codename='compare_patients')
+        operator.user_permissions.add(review_permission)
+        role = PlatformAdministrator.objects.create(email=operator.email, google_subject='subject-platform-reviewer')
+        doctor = self.member(self.anand, self.user('assigned-doctor'), 'doctor')
+        visit_a, visit_b = [
+            Visit.objects.create(patient=Patient.objects.create(hospital=hospital, patient_id='000001'),
+                submitted_by=doctor.user if hospital == self.anand else self.other_owner,
+                treating_doctor=doctor if hospital == self.anand else None,
+                case_year='2026', consent_confirmed=True, visit_number=1, details={'name_of_patient': name})
+            for hospital, name in ((self.anand, 'Synthetic local patient'), (self.other, 'Synthetic outside patient'))
+        ]
+        photo = Photo.objects.create(visit=visit_b, image='drive/synthetic', thumbnail=b'synthetic', size_bytes=9)
+        home = reverse('hospital_home', args=[self.anand.pk])
+        visit = reverse('workspace_visit_detail', args=[self.anand.pk, visit_a.pk])
+        thumbnail = reverse('workspace_private_thumbnail', args=[self.other.pk, photo.pk])
+        self.login(operator)
+        self.assertEqual(self.client.get(visit).status_code, 403)
+        self.client.logout()
+        self.login(operator, mfa=True)
+        with override_settings(HOSPITAL_WORKSPACES_ENABLED=False):
+            dashboard = self.client.get(reverse('index'))
+            self.assertContains(dashboard, 'Manage hospitals')
+            for text in ('Hospital_Logo.jpg', 'New patient visit', 'Recent visits',
+                         'Find records and compare photos', 'Manage access'):
+                self.assertNotContains(dashboard, text)
+            self.assertEqual(self.client.get(visit).status_code, 404)
+        self.assertContains(self.client.get(reverse('platform_hospitals')), home)
+        selected = self.client.get(home)
+        self.assertContains(selected, 'Find records and compare photos')
+        self.assertNotContains(selected, 'New patient visit')
+        self.assertNotContains(selected, 'Manage staff')
+        search = self.client.post(reverse('workspace_doctor_search', args=[self.anand.pk]), {'patient_id': '1'})
+        self.assertContains(search, 'Synthetic local patient')
+        self.assertNotContains(search, 'Synthetic outside patient')
+        self.assertContains(self.client.get(visit), 'Synthetic local patient')
+        self.assertEqual(self.client.get(reverse('workspace_visit_detail', args=[self.anand.pk, visit_b.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('workspace_private_thumbnail', args=[self.anand.pk, photo.pk])).status_code, 404)
+        self.assertEqual(self.client.get(thumbnail).content, b'synthetic')
+        self.assertTrue(AuditEvent.objects.filter(actor=operator, hospital=self.other, action='photo_view').exists())
+        self.assertEqual(self.client.post(reverse('workspace_submit_patient_details', args=[self.anand.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('hospital_staff', args=[self.anand.pk])).status_code, 404)
+        role.active = False
+        role.save(update_fields=['active'])
+        self.assertEqual(self.client.get(thumbnail).status_code, 404)
 
     def test_visit_and_photo_authorization_is_scoped_and_grants_revoke_immediately(self):
         treating, reviewer = self.user('treating'), self.user('reviewer')

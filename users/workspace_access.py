@@ -6,9 +6,10 @@ from django.conf import settings
 from django.http import Http404
 from django.core.exceptions import PermissionDenied
 from django.db.models import Exists, OuterRef, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from .models import HospitalAssignment, HospitalInvitation, HospitalMembership, PlatformAdministrator, Visit, VisitReviewGrant
+from .models import Hospital, HospitalAssignment, HospitalInvitation, HospitalMembership, PlatformAdministrator, Visit, VisitReviewGrant
 
 
 def authoritative_google_email(profile, email):
@@ -134,6 +135,14 @@ def can_manage_staff(member):
 def has_workspace_mfa(request):
     return is_mfa_enabled(request.user) and any(
         entry.get('method') == 'mfa' for entry in get_authentication_records(request, request.user))
+
+
+def platform_selected_hospital(request, hospital_id):
+    if not is_platform_admin(request):
+        return None
+    if not has_workspace_mfa(request):
+        raise PermissionDenied
+    return get_object_or_404(Hospital, pk=hospital_id, active=True)
 
 
 def clinical_membership(request, hospital_id):

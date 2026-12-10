@@ -30,7 +30,7 @@ A platform superadmin can invite a new hospital owner by email from the website.
 
 | Role | Scope | Default authority |
 | --- | --- | --- |
-| Platform superadmin | Platform | Create and suspend workspaces, invite or recover an owner, and view limited operational status. Clinical access requires a separate hospital membership and clinical permission. |
+| Platform superadmin | Platform | Create and suspend workspaces, invite hospital administrators, and review records in the selected active hospital with MFA when clinical access is enabled. |
 | Hospital administrator | One hospital | Manage branding, doctors and interns, the default doctor, rotations, OPDs and camps, and Drive setup. Platform administrators issue hospital administrator invitations. |
 | Existing hospital access manager | One hospital | Manage doctors, interns, and rotations within an existing delegation. |
 | Doctor | One hospital | Open assigned or explicitly shared visits, capture for assigned visits, and share visits they’re authorized to share. |
@@ -39,7 +39,7 @@ A platform superadmin can invite a new hospital owner by email from the website.
 
 One Google identity can hold multiple memberships. The superintendent can own or manage Anand Hospital and be a visiting doctor at Tribhuvandas Foundation on the same sign-in. His Anand permissions apply only in Anand. A new hospital owner can run their own workspace with equivalent controls. The header always identifies the current hospital; switching workspaces requires active membership.
 
-Platform superadmin is an application role, separate from Django’s unrestricted `is_superuser`. A platform superadmin who also treats patients uses a hospital membership for clinical work. Operational pages show limited tenant status and exclude diagnoses, names of patients, thumbnails, and storage credentials. Restrict the Django console to separately controlled infrastructure operators and include its routes, actions, searches, and exports in the isolation review.
+Platform superadmin is an application role, separate from Django’s unrestricted `is_superuser`. A platform superadmin who also treats patients uses a hospital membership for clinical submissions. The platform dashboard shows operational controls. Clinical review opens within a selected hospital and is audited. Restrict the Django console to separately controlled infrastructure operators and include its routes, actions, searches, and exports in the isolation review.
 
 ## Proposed clinical workflow
 
@@ -120,7 +120,7 @@ For interns, the case lookup supports submission to an authorized assignment. It
 | A clinician with two memberships opens an older tab after switching workspaces | Every action is checked against its own intended hospital and current membership. No cross-workspace update occurs. |
 | A photo ID, thumbnail URL, or visit ID is copied from another hospital, or an unauthorized photo ID is sent in a comparison | No image, metadata, counts, or identifying information are returned. |
 | A role or visit grant is revoked, an intern rotation ends, or an invitation expires | An already signed-in session loses the affected action immediately. Existing records and authorship are preserved. |
-| A platform superadmin or owner without review permission requests a clinical URL | Access is denied. Platform onboarding and hospital settings still work. |
+| A platform superadmin requests records from an active hospital | MFA and workspace clinical rollout are required. Each URL is scoped to one hospital. Hospital administrators still need clinical permission. |
 | An owner invitation is forwarded, accepted twice, or presented by an unverified Google identity | It cannot create an extra membership or be accepted by a different identity. |
 | A different Google account accepts a storage consent prompt, consent is canceled, or permission is revoked | The wrong account cannot activate. Cancellation preserves the connection. Revocation gives an actionable reconnect state. |
 | OAuth callback is replayed, expired, issued to the wrong workspace, or received after another reconnect | No credential overwrite, duplicate root, or cross-hospital activation. |
