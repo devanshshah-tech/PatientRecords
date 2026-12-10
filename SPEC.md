@@ -130,7 +130,7 @@ CI must verify that declared requirements.txt constraints are compatible with re
 
 Doctor search results and single-visit details display the intern name recorded on each visit.
 
-When visit details or comparison open from patient search results, Back to search results restores the submitted search fields and reruns the search. The filters travel in CSRF-protected POST forms and remain available when proceeding from visit details to comparison or changing the comparison selection. No search values appear in URLs or browser storage.
+When visit details or comparison open from patient search results, Back to search results restores the submitted search fields and reruns the search. The filters travel in CSRF-protected POST forms and remain available when proceeding from visit details to comparison or changing the comparison selection. Comparison can return to the exact originating visit. When reached from Recent visits through a visit, comparison can also return to the original date range and page. Both return links survive subsequent comparison submissions. No search values appear in URLs or browser storage.
 
 Search and visit detail thumbnails open the viewer when clicked. Comparison thumbnails are clickable selection controls with a visible checked state. Visit numbers and dates appear in group headings. Per-photo visit details are omitted from the selection grid.
 

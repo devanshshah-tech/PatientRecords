@@ -379,10 +379,18 @@ class HospitalWorkspaceTests(TestCase):
         self.assertEqual(delivered['Cache-Control'], 'no-store, private')
         self.assertEqual(reviewing_client.get(reverse('workspace_private_thumbnail',
             args=[self.anand.pk, retake_photo.pk])).content, b'retake')
-        comparison = reviewing_client.post(reverse('workspace_comparison', args=[self.anand.pk]),
-            {'patient_id': '1', 'photos': [photo.pk, foreign_photo.pk]})
+        compare_url = reverse('workspace_comparison', args=[self.anand.pk])
+        recent_context = {'recent': '1', 'start_date': '2026-10-20', 'end_date': '2026-10-21', 'page': 2}
+        comparison = reviewing_client.post(compare_url, {'patient_id': '1', 'return_visit': foreign_visit.pk,
+            'photos': [photo.pk, foreign_photo.pk], **recent_context})
         self.assertEqual(comparison.context['selected'], [])
         self.assertNotContains(comparison, 'Different Hospital')
+        self.assertNotContains(comparison, 'Back to single visit')
+        comparison = reviewing_client.post(compare_url, {'patient_id': '1', 'return_visit': visit.pk,
+            **recent_context})
+        self.assertTrue(comparison.context['return_visit_url'].startswith(detail_url + '?recent=1&'))
+        self.assertTrue(comparison.context['return_recent_url'].startswith(
+            reverse('workspace_recent_visits', args=[self.anand.pk]) + '?'))
         legacy_search = reviewing_client.post(reverse('doctor_search'), {'patient_id': '1'})
         self.assertNotContains(legacy_search, 'Synthetic Case')
         grant = visit.review_grants.get()
