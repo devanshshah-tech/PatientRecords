@@ -233,6 +233,11 @@ class HospitalWorkspaceTests(TestCase):
             self.assertNotContains(dashboard, administrative_action)
         with override_settings(HOSPITAL_WORKSPACES_ENABLED=False):
             self.assertContains(self.client.get(home), '<button type="button" disabled>New patient visit</button>', html=True)
+        invited.user_permissions.add(Permission.objects.get(codename='compare_patients'))
+        original_home = self.client.get(reverse('index'))
+        self.assertContains(original_home, 'Open hospital')
+        self.assertContains(original_home, f'href="{reverse("doctor_search")}"')
+        self.assertNotContains(original_home, 'Hospital workspaces')
         self.assertEqual(self.client.get(reverse('hospital_staff', args=[self.anand.pk])).status_code, 403)
         self.login(invited, subject='synthetic-other-subject')
         self.assertEqual(self.client.get(reverse('hospital_home', args=[self.anand.pk])).status_code, 404)

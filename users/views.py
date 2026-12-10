@@ -88,7 +88,7 @@ def index(request):
                 memberships = list(active_memberships(request).select_related('hospital')[:2])
                 if len(memberships) == 1:
                     hospital = memberships[0].hospital
-                    if doctor_only:
+                    if doctor_only and not review:
                         return redirect('hospital_home', hospital_id=hospital.pk)
     return render(request, 'index.html', {'can_submit': submit, 'can_review': review, 'platform_status': platform,
         'workspace_role': workspace_role, 'hospital': hospital, 'doctor_only': doctor_only,

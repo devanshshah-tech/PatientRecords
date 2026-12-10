@@ -24,7 +24,11 @@
         <a class="button" href="{% url 'platform_hospitals' %}">Manage hospitals</a>
         <a class="button secondary" href="{% url 'platform_administrators' %}">Platform administrators</a>
       {% elif workspace_role %}
-        <a class="button" href="{% url 'workspace_list' %}">{% if doctor_only %}Choose hospital{% else %}Hospital workspaces{% endif %}</a>
+        {% if doctor_only and hospital %}
+          <a class="button" href="{% url 'hospital_home' hospital.pk %}">Open hospital</a>
+        {% else %}
+          <a class="button" href="{% url 'workspace_list' %}">{% if doctor_only %}Choose hospital{% else %}Hospital workspaces{% endif %}</a>
+        {% endif %}
       {% endif %}
       {% if not platform_status %}
         {% if can_submit %}<a class="button" href="{% url 'submit_patient_details' %}">New patient visit</a>{% endif %}
