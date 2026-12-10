@@ -21,7 +21,7 @@ from google.oauth2.credentials import Credentials
 
 from .adapters import InvitedSocialAdapter
 from .models import (
-    Hospital, HospitalAssignment, HospitalDriveAttempt, HospitalDriveConnection, HospitalEvent, HospitalInvitation,
+    AuditEvent, Hospital, HospitalAssignment, HospitalDriveAttempt, HospitalDriveConnection, HospitalEvent, HospitalInvitation,
     HospitalMembership, Patient, Photo, PlatformAdministrator, Visit,
 )
 from .workspace_drive import SCOPES, RevokedHospitalDriveGrant, configured, credentials_for, encrypt_credentials
@@ -170,6 +170,39 @@ class HospitalWorkspaceTests(TestCase):
         self.client.logout()
         self.login(invited)
         self.assertEqual(self.client.get(administrators).status_code, 403)
+
+    @override_settings(HOSPITAL_WORKSPACES_ENABLED=False)
+    def test_revoke_another_platform_administrator_ends_existing_platform_session(self):
+        operator = self.user('revoking-admin', mfa=True)
+        removed = self.user('removed-admin', mfa=True)
+        operator_role = PlatformAdministrator.objects.create(
+            email=operator.email, google_subject='subject-revoking-admin')
+        removed_role = PlatformAdministrator.objects.create(
+            email=removed.email, google_subject='subject-removed-admin')
+        removed.user_permissions.add(Permission.objects.get(codename='compare_patients'))
+        administrators = reverse('platform_administrators')
+        revoke = reverse('revoke_platform_administrator', args=[removed_role.pk])
+        self_revoke = reverse('revoke_platform_administrator', args=[operator_role.pk])
+        removed_client = self.login(removed, mfa=True, client=Client())
+        self.assertEqual(removed_client.get(administrators).status_code, 200)
+
+        self.login(self.owner, mfa=True)
+        self.assertEqual(self.client.post(revoke).status_code, 403)
+        self.login(operator)
+        self.assertEqual(self.client.post(revoke).status_code, 403)
+        self.client.logout()
+        self.login(operator, mfa=True)
+        self.assertContains(self.client.get(administrators), revoke)
+        self.assertNotContains(self.client.get(administrators), self_revoke)
+        self.assertContains(self.client.get(revoke), removed.email)
+        self.assertEqual(self.client.post(self_revoke).status_code, 403)
+        self.assertTrue(PlatformAdministrator.objects.get(pk=removed_role.pk).active)
+        self.assertRedirects(self.client.post(revoke), administrators)
+        self.assertEqual(removed_client.get(administrators).status_code, 403)
+        self.assertEqual(removed_client.get(reverse('doctor_search')).status_code, 200)
+        self.assertFalse(PlatformAdministrator.objects.get(pk=removed_role.pk).active)
+        self.assertTrue(AuditEvent.objects.filter(
+            actor=operator, action='platform_admin_revoked', object_id=str(removed_role.pk)).exists())
 
     def test_invitation_can_only_be_accepted_once_by_invited_identity(self):
         invited = self.user('invited')

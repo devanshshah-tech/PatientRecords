@@ -24,6 +24,8 @@ Admins preauthorize email addresses with a default calendar-year grant. A verifi
 
 Platform administration is a separate application role that grants no clinical access. An operator can bootstrap the first pending invitation privately. Active platform administrators can invite others and revoke pending invitations from the Platform administrators page after signing in with MFA, even while hospital workspaces are disabled. Signing in through an exact, verified Google email match links an existing local account to Google when it has a pending platform invitation. An MFA-verified sign-in is required to activate the role and bind it to Google's stable account identifier. The app saves the invitation and the administrator tells the recipient to sign in.
 
+An active platform administrator with MFA can revoke another administrator's platform role from the same page. Record the revocation in the audit log and enforce it on the next protected request. The action cannot revoke the acting administrator or change separate clinical access.
+
 Use an enrolled authenticator for account reauthentication. First-time platform enrollment starts from a recent verified Google sign-in. Recovery codes are displayed once after authenticator verification, with save instructions on the recovery codes page itself. This flow works without an email sender.
 
 Camera capture uses getUserMedia over HTTPS, a video preview, and canvas blobs held in memory. No gallery picker or automatic device save. Camera access is user initiated and stopped after use. Browser capture cannot guarantee prevention of screenshots, OS caching, or forged uploads. Unsupported browsers receive an actionable error, no gallery fallback.

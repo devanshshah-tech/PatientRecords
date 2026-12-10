@@ -1,0 +1,15 @@
+{% extends 'workspaces/base.html' %}
+{% block title %}Revoke platform access{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Revoke platform access</h1>
+  <p>Remove platform administrator access for <strong>{{ target.email }}</strong>?</p>
+  <form method="post">
+    {% csrf_token %}
+    <div class="actions">
+      <button type="submit">Revoke access</button>
+      <a class="button secondary" href="{% url 'platform_administrators' %}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
