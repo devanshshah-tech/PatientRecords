@@ -21,6 +21,7 @@ A platform superadmin can invite a new hospital owner by email from the website.
 - [x] Hospital roles and owner/staff invitations, Google subject binding, application MFA for management, suspension, and scoped audit records.
 - [x] Hospital logo upload, sites, OPDs/camps, rotations, capture, encounter sharing, and hospital-scoped clinical pages and photo delivery.
 - [x] Browser Drive consent, encrypted credentials, synthetic verification code, cancellation, and same-account reconnect with replay and stale-version checks.
+- [x] On the isolated localhost pilot, accepted a test owner invitation after MFA, connected its test Drive, and verified a real synthetic upload, byte-for-byte protected retrieval, thumbnail delivery, and anonymous denial. Removed the synthetic file and rolled back the smoke-test records.
 - [ ] Provision the two designated accounts and verify their Google identities and MFA in the approved environment.
 - [ ] Provision the pilot OAuth client and verify recovery and tenant isolation with real Google test accounts.
 - [ ] Complete legacy mapping, backup and restore verification, and production rollout.
@@ -154,5 +155,6 @@ For a localhost-only synthetic pilot, Django debug mode and an explicit `HOSPITA
 | --- | --- | --- | --- |
 | 2026-12-09 | Initial proposal mapped against current code and documentation. | [SPEC](../SPEC.md), [authorization](../users/access.py), [models](../users/models.py), [Drive setup](GOOGLE_DRIVE_SETUP.md), and [release gates](DEPLOYMENT.md#release-gates). | Review decisions, then open the workspace foundation change. |
 | 2026-12-09 | Added disabled-by-default workspaces, owner and staff onboarding, clinical scoping, and browser Drive setup. | [Workspace access policy](../users/workspace_access.py), [storage connection flow](../users/workspace_drive_views.py), and [synthetic tests](../users/test_workspaces.py). | Complete PostgreSQL CI and verify the external Google OAuth flow against an isolated pilot. |
+| 2026-12-09 | Verified Google sign-in, authenticator enrollment, owner invitation acceptance, and photo delivery through a connected test Drive on localhost. | [PR #19](https://github.com/devanshshah-tech/PatientRecords/pull/19) and the local synthetic upload, exact read-back, thumbnail, and access-denial smoke checks. | Verify real reconnect after revocation in the isolated pilot and complete production configuration and restore verification. |
 
 For each implementation increment, record the PR or commit, synthetic tests, deployment status, and any blocker in this table. Check off a task after its acceptance evidence is available.
