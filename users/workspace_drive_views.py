@@ -20,7 +20,6 @@ from oauthlib.oauth2 import OAuth2Error
 from PIL import Image
 from requests import RequestException
 
-from .case_numbers import ANAND
 from .drive_storage import DriveStorageError
 from .models import Hospital, HospitalDriveAttempt, HospitalDriveConnection, Photo
 from .workspace_access import has_workspace_mfa, verified_google_accounts
@@ -43,11 +42,8 @@ def hospital_drive_settings(request, hospital_id):
     if response := mfa_required(request):
         return response
     connection = owner.hospital.drive_connections.defer('credential').first()
-    existing_anand_storage = (str(owner.hospital_id) == settings.ANAND_LEGACY_WORKSPACE_ID
-                              and settings.PHOTO_STORAGE == 'drive'
-                              and bool(settings.DRIVE_LOCATION_FOLDER_IDS.get(ANAND)))
     return render(request, 'workspaces/drive.html', {'hospital': owner.hospital, 'connection': connection,
-        'existing_anand_storage': existing_anand_storage, 'drive_configured': configured()})
+        'drive_configured': configured()})
 
 
 @login_required
