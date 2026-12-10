@@ -1,0 +1,17 @@
+{% extends 'workspaces/base.html' %}
+{% block title %}Delete staff membership{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Delete staff membership</h1>
+  {% if has_history %}
+    <p>This membership is linked to clinical or rotation history. It can remain suspended.</p>
+  {% else %}
+    <p>Delete <strong>{{ member }}</strong> from this hospital’s staff?</p>
+    <form method="post">
+      {% csrf_token %}
+      <button type="submit">Delete membership</button>
+    </form>
+  {% endif %}
+  <p><a class="button secondary" href="{% url 'hospital_staff' hospital.pk %}">Back to staff</a></p>
+</section>
+{% endblock %}

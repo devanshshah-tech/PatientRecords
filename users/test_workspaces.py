@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from allauth.account.internal.flows.login import record_authentication
 from allauth.account.models import EmailAddress
+from allauth.core.context import request_context
 from allauth.mfa.models import Authenticator
 from allauth.mfa.totp.internal.auth import format_hotp_value, hotp_value, yield_hotp_counters_from_time
 from allauth.socialaccount.models import SocialAccount, SocialLogin
@@ -14,6 +15,7 @@ from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import Client, RequestFactory, TestCase, override_settings
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from google.auth.exceptions import RefreshError
@@ -225,6 +227,17 @@ class HospitalWorkspaceTests(TestCase):
         self.assertEqual(self.client.post(url).status_code, 404)
         home = reverse('hospital_home', args=[self.anand.pk])
         self.assertRedirects(self.client.get(reverse('index')), home)
+        request = RequestFactory().get('/')
+        request.user = invited
+        request.session = self.client.session
+        with request_context(request):
+            notification = render_to_string('account/messages/logged_in.txt', {'user': invited})
+        self.assertIn('(Doctor)', notification)
+        self.assertNotIn('Access inactive', notification)
+        member = HospitalMembership.objects.get(hospital=self.anand, user=invited)
+        event = HospitalEvent.objects.create(hospital=self.anand, name='Synthetic OPD', kind='opd')
+        HospitalAssignment.objects.create(event=event, doctor=member, starts_at=timezone.now()-timedelta(days=1),
+                                          ends_at=timezone.now()+timedelta(days=1))
         dashboard = self.client.get(home)
         self.assertContains(dashboard, '<p>Doctor</p>', html=True)
         for action in ('New patient visit', 'Recent visits', 'Find records and compare photos'):
@@ -232,7 +245,9 @@ class HospitalWorkspaceTests(TestCase):
         for administrative_action in ('Manage staff', 'Manage access', 'Hospital workspaces'):
             self.assertNotContains(dashboard, administrative_action)
         with override_settings(HOSPITAL_WORKSPACES_ENABLED=False):
-            self.assertContains(self.client.get(home), '<button type="button" disabled>New patient visit</button>', html=True)
+            unavailable = self.client.get(home)
+            self.assertContains(unavailable, 'Your doctor access is active.')
+            self.assertNotContains(unavailable, 'New patient visit')
         invited.user_permissions.add(Permission.objects.get(codename='compare_patients'))
         original_home = self.client.get(reverse('index'))
         self.assertContains(original_home, 'Open hospital')
@@ -342,6 +357,57 @@ class HospitalWorkspaceTests(TestCase):
         connected = self.client.get(other_url)
         self.assertContains(connected, 'Connected')
         self.assertNotContains(connected, 'Google Drive has not been authorized')
+
+    def test_administrator_doctor_has_separate_access_and_clinical_dashboards(self):
+        self.owner.is_staff = True
+        self.owner.save(update_fields=['is_staff'])
+        for name in ('compare_patients', 'change_internaccess'):
+            self.owner.user_permissions.add(Permission.objects.get(codename=name))
+        HospitalMembership.objects.filter(hospital=self.anand, user=self.owner).update(can_treat=True)
+        self.login(self.owner, mfa=True)
+        self.assertContains(self.client.get(reverse('index')), 'Manage access')
+        home = reverse('hospital_home', args=[self.anand.pk])
+        clinical = reverse('hospital_clinical_dashboard', args=[self.anand.pk])
+        for enabled in (False, True):
+            with override_settings(HOSPITAL_WORKSPACES_ENABLED=enabled):
+                dashboard = self.client.get(home)
+                self.assertContains(dashboard, 'Manage staff')
+                for action in ('New patient visit', 'Recent visits', 'Find records and compare photos'):
+                    self.assertNotContains(dashboard, action)
+        self.assertContains(self.client.get(home), f'href="{clinical}"')
+        doctor_view = self.client.get(clinical)
+        self.assertContains(doctor_view, 'Recent visits')
+        self.assertNotContains(doctor_view, 'Manage staff')
+
+    def test_delete_suspended_staff_is_scoped_and_retains_clinical_history(self):
+        doctor = self.user('delete-staff')
+        inactive = self.member(self.anand, doctor, 'doctor')
+        other = self.member(self.other, doctor, 'doctor')
+        edit = reverse('hospital_staff_edit', args=[self.anand.pk, inactive.pk])
+        delete = reverse('hospital_staff_delete', args=[self.anand.pk, inactive.pk])
+        self.login(self.owner, mfa=True)
+        self.assertNotContains(self.client.get(edit), f'href="{delete}"')
+        self.assertEqual(self.client.post(delete).status_code, 404)
+        inactive.active = False
+        inactive.save(update_fields=['active'])
+        invite = HospitalInvitation.objects.create(hospital=self.anand, email=doctor.email, role='doctor')
+        self.assertContains(self.client.get(edit), f'href="{delete}"')
+        self.assertContains(self.client.get(delete), 'Delete staff membership')
+        self.assertTrue(HospitalMembership.objects.filter(pk=inactive.pk).exists())
+        self.assertRedirects(self.client.post(delete), reverse('hospital_staff', args=[self.anand.pk]))
+        self.assertFalse(HospitalMembership.objects.filter(pk=inactive.pk).exists())
+        self.assertTrue(HospitalMembership.objects.filter(pk=other.pk, active=True).exists())
+        self.assertFalse(HospitalInvitation.pending().filter(pk=invite.pk).exists())
+        self.assertTrue(AuditEvent.objects.filter(actor=self.owner, action='hospital_staff_deleted',
+                                                  object_id=str(inactive.pk)).exists())
+
+        restored = self.member(self.anand, doctor, 'doctor', active=False)
+        event = HospitalEvent.objects.create(hospital=self.anand, name='Synthetic OPD', kind='opd')
+        HospitalAssignment.objects.create(event=event, doctor=restored, starts_at=timezone.now()-timedelta(days=2),
+                                          ends_at=timezone.now()-timedelta(days=1))
+        protected = reverse('hospital_staff_delete', args=[self.anand.pk, restored.pk])
+        self.assertContains(self.client.post(protected), 'linked to clinical or rotation history', status_code=409)
+        self.assertTrue(HospitalMembership.objects.filter(pk=restored.pk).exists())
 
     def test_platform_dashboard_and_selected_hospital_read_only_access(self):
         operator = self.user('platform-reviewer', mfa=True)

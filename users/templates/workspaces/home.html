@@ -5,27 +5,24 @@
   <h1>{{ hospital.name }}</h1>
   {% if member %}<p>{{ member.get_role_display }}</p>
   {% elif from_platform %}<p>Platform administrator{% if can_review_visits %} · Read-only clinical access{% endif %}</p>{% endif %}
+  {% if clinical_unavailable %}<p>Your doctor access is active. Clinical tools for this workspace are currently disabled.</p>{% endif %}
   <div class="actions">
     {% if from_platform %}<a class="button secondary" href="{% url 'platform_hospitals' %}">Back to manage hospitals</a>{% endif %}
     {% if choose_hospital %}<a class="button secondary" href="{% url 'workspace_list' %}">Choose hospital</a>
     {% elif hospital_invitations %}<a class="button secondary" href="{% url 'workspace_list' %}">Hospital invitations</a>{% endif %}
+    {% if open_clinical_dashboard %}<a class="button secondary" href="{% url 'hospital_clinical_dashboard' hospital.pk %}">Clinical dashboard</a>{% endif %}
     {% if can_capture %}
       <a class="button" href="{% url 'workspace_submit_patient_details' hospital.pk %}">New patient visit</a>
-    {% elif treating_doctor %}
-      <button type="button" disabled>New patient visit</button>
     {% endif %}
     {% if can_review_visits %}
       <a class="button secondary" href="{% url 'workspace_recent_visits' hospital.pk %}">Recent visits</a>
       <a class="button" href="{% url 'workspace_doctor_search' hospital.pk %}">Find records and compare photos</a>
-    {% elif treating_doctor %}
-      <button type="button" class="secondary" disabled>Recent visits</button>
-      <button type="button" disabled>Find records and compare photos</button>
     {% endif %}
     {% if manage_staff %}
     <a class="button" href="{% url 'hospital_staff' hospital.pk %}">Manage staff</a>
     <a class="button secondary" href="{% url 'hospital_events' hospital.pk %}">OPDs, camps and rotations</a>
     {% endif %}
-    {% if member.role == 'owner' %}
+    {% if manage_staff and member.role == 'owner' %}
     <a class="button secondary" href="{% url 'hospital_settings' hospital.pk %}">Hospital settings</a>
     <a class="button secondary" href="{% url 'hospital_drive_settings' hospital.pk %}">Photo storage</a>
     {% endif %}
