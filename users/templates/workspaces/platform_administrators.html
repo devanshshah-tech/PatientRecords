@@ -13,13 +13,17 @@
 <section class="card">
   <h2>Administrators and invitations</h2>
   {% for entry in administrators %}
-    <p>{{ entry.email }} &middot; {% if entry.google_subject %}Active{% else %}Invitation pending{% endif %}</p>
-    {% if not entry.google_subject %}
-    <form method="post" action="{% url 'revoke_platform_invitation' entry.pk %}">
-      {% csrf_token %}<button class="secondary">Revoke invitation</button>
-    </form>
-    {% elif entry.pk != acting_id %}
-      <a class="button secondary" href="{% url 'revoke_platform_administrator' entry.pk %}">Revoke access</a>
+    {% if entry.active %}
+      <p>{{ entry.email }} &middot; {% if entry.google_subject %}Active{% else %}Invitation pending{% endif %}</p>
+      {% if not entry.google_subject %}
+        <form method="post" action="{% url 'revoke_platform_invitation' entry.pk %}">
+          {% csrf_token %}<button class="secondary">Revoke invitation</button>
+        </form>
+      {% elif entry.pk != acting_id %}
+        <a class="button secondary" href="{% url 'revoke_platform_administrator' entry.pk %}">Revoke access</a>
+      {% endif %}
+    {% else %}
+      <p>{{ entry.email }} &middot; {% if entry.google_subject %}Access revoked{% else %}Invitation revoked{% endif %}</p>
     {% endif %}
   {% endfor %}
 </section>
