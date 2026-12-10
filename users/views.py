@@ -163,6 +163,37 @@ def recent_dates(data=None, clinic_zone=ZoneInfo('Asia/Kolkata')):
         'start_date': today.isoformat(), 'end_date': today.isoformat()})
 
 
+def recent_return_context(data, recent_url, clinic_zone):
+    if data.get('recent') != '1':
+        return {}
+    dates = recent_dates(data, clinic_zone)
+    if not dates.is_valid():
+        return {}
+    try:
+        page = max(1, int(data.get('page', '1')))
+    except ValueError:
+        page = 1
+    fields = {key: value.isoformat() for key, value in dates.cleaned_data.items()}
+    fields['page'] = page
+    return {'return_recent_url': f'{recent_url}?{urlencode(fields)}',
+            'recent_return_fields': {'recent': '1', **fields}}
+
+
+def comparison_return_context(data, hospital, scope, recent_url, clinic_zone):
+    try:
+        visit_id = int(data.get('return_visit', ''))
+    except ValueError:
+        return {}
+    if not scope.filter(pk=visit_id).exists():
+        return {}
+    visit_url = (reverse('workspace_visit_detail', args=[hospital.pk, visit_id])
+                 if hospital else reverse('visit_detail', args=[visit_id]))
+    recent = recent_return_context(data, recent_url, clinic_zone)
+    if recent:
+        visit_url += '?' + urlencode(recent['recent_return_fields'])
+    return {'return_visit_id': visit_id, 'return_visit_url': visit_url, **recent}
+
+
 @login_required
 @require_GET
 @never_cache
@@ -203,23 +234,15 @@ def visit_detail(request, visit_id, hospital_id=None):
                 Prefetch('photos', queryset=Photo.objects.defer('thumbnail'))))
     first = submissions[0]
     AuditEvent.objects.create(actor=request.user, hospital=hospital, action='visit_view', object_id=str(visit.pk))
-    recent_url = ''
     navigation = clinical_navigation(hospital)
-    if request.GET.get('recent') == '1':
-        dates = recent_dates(request.GET, clinic_zone)
-        if dates.is_valid():
-            try:
-                page_number = max(1, int(request.GET.get('page', '1')))
-            except (TypeError, ValueError):
-                page_number = 1
-            recent_url = navigation['recent_url'] + '?' + urlencode({
-                **{key: value.isoformat() for key, value in dates.cleaned_data.items()}, 'page': page_number})
-    navigation['recent_url'] = recent_url
+    recent = recent_return_context(request.GET, navigation['recent_url'], clinic_zone)
+    navigation['recent_url'] = recent.get('return_recent_url', '')
     can_share = bool(hospital and visit.treating_doctor_id and active_memberships(request).filter(
         pk=visit.treating_doctor_id, can_treat=True).exists())
     with timezone.override(clinic_zone):
         return render(request, 'visit_detail.html', {'visit': first, 'submissions': submissions,
-            'opened_visit': visit, 'can_share_visit': can_share, **navigation, **search_return_context(request, hospital)})
+            'opened_visit': visit, 'return_visit_id': visit.pk, 'can_share_visit': can_share,
+            **navigation, **recent, **search_return_context(request, hospital)})
 
 
 @login_required
@@ -304,10 +327,12 @@ def comparison(request, hospital_id=None):
                         selected = []
                         comparison_error = 'Both photographs must belong to this patient.'
             AuditEvent.objects.create(actor=request.user, hospital=hospital, action='comparison', object_id=str(patient.pk))
+    navigation = clinical_navigation(hospital)
+    return_links = comparison_return_context(request.POST, hospital, scope, navigation['recent_url'], clinic_zone)
     with timezone.override(clinic_zone):
         return render(request, 'comparison.html', {'patient': patient, 'photos': photos, 'selected': selected,
             'searched': searched, 'comparison_error': comparison_error, 'lookup_form': lookup_form,
-            **clinical_navigation(hospital), **search_return_context(request, hospital)})
+            **navigation, **return_links, **search_return_context(request, hospital)})
 
 
 @login_required

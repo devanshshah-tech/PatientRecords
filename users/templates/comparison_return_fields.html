@@ -1,0 +1,2 @@
+{% if return_visit_id %}<input type="hidden" name="return_visit" value="{{ return_visit_id }}">{% endif %}
+{% for name, value in recent_return_fields.items %}<input type="hidden" name="{{ name }}" value="{{ value|stringformat:'s' }}">{% endfor %}

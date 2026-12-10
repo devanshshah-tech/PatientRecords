@@ -17,6 +17,7 @@
       {% csrf_token %}
       <input type="hidden" name="patient_id" value="{{ visit.patient.patient_id }}">
       {% if not hospital %}<input type="hidden" name="location" value="{{ visit.patient.location }}">{% endif %}
+      {% include 'comparison_return_fields.html' %}
       {% for field in comparison_search_form %}{{ field.as_hidden }}{% endfor %}
       <button>Compare across visits</button>
     </form>

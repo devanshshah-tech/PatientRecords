@@ -359,6 +359,7 @@ class ClinicalWorkflowTests(TestCase):
 
     def test_recent_visits_inclusive_range_pagination_and_return_link(self):
         first = self.create_visit()
+        second_photo = Photo.objects.create(visit=first, image='synthetic/retake.jpg', size_bytes=1)
         stamp = datetime(2026, 10, 20, 12, tzinfo=datetime_timezone.utc)
         Visit.objects.filter(pk=first.pk).update(created_at=stamp)
         Visit.objects.bulk_create([Visit(patient=first.patient, submitted_by=self.intern,
@@ -373,9 +374,30 @@ class ClinicalWorkflowTests(TestCase):
         response = self.client.get(reverse('recent_visits'), {**params, 'page': '2'})
         self.assertEqual([v.pk for v in response.context['page']], expected[25:])
         self.assertContains(response, 'Newer visits')
-        detail = self.client.get(reverse('visit_detail', args=[first.pk]), {**params, 'recent': '1', 'page': '2'})
+        visit_url = reverse('visit_detail', args=[first.pk])
+        detail = self.client.get(visit_url, {**params, 'recent': '1', 'page': '2'})
         self.assertContains(detail, 'Back to recent visits')
         self.assertEqual(detail.context['recent_url'], reverse('recent_visits') + '?start_date=2026-10-20&end_date=2026-10-21&page=2')
+        carried = detail.context['recent_return_fields']
+        self.assertContains(detail, f'name="return_visit" value="{first.pk}"')
+        self.assertContains(detail, 'name="page" value="2"')
+        compare_url = reverse('comparison')
+        comparison_data = {'patient_id': first.patient.patient_id, 'location': first.patient.location,
+                           'return_visit': first.pk, **carried}
+        comparison = self.client.post(compare_url, comparison_data)
+        self.assertContains(comparison, 'Back to recent visits')
+        self.assertContains(comparison, 'Back to single visit')
+        self.assertContains(comparison, 'name="page" value="2"', count=2)
+        self.assertContains(comparison, f'name="return_visit" value="{first.pk}"', count=2)
+        comparison = self.client.post(compare_url, {
+            **comparison_data, 'photos': [first.photos.exclude(pk=second_photo.pk).get().pk, second_photo.pk]})
+        self.assertEqual(len(comparison.context['selected']), 2)
+        back_to_recent = comparison.context['return_recent_url']
+        self.assertEqual(back_to_recent, detail.context['recent_url'])
+        back_to_visit = comparison.context['return_visit_url']
+        self.assertEqual(back_to_visit, visit_url + '?recent=1&start_date=2026-10-20&end_date=2026-10-21&page=2')
+        self.assertEqual(self.client.get(back_to_visit).context['opened_visit'].pk, first.pk)
+        self.assertEqual(self.client.get(back_to_recent).context['page'].number, 2)
         # Both endpoints are inclusive; the following day's midnight is excluded.
         Visit.objects.filter(pk=first.pk).update(created_at=datetime(2026, 10, 21, 18, 29, tzinfo=datetime_timezone.utc))
         response = self.client.get(reverse('recent_visits'), params)
@@ -481,8 +503,11 @@ class ClinicalWorkflowTests(TestCase):
 
         carried = {field.html_name: field.value() for field in details.context['comparison_search_form']}
         comparison = self.client.post(reverse('comparison'), {
-            **carried, 'patient_id': visit.patient.patient_id, 'location': visit.patient.location})
+            **carried, 'patient_id': visit.patient.patient_id, 'location': visit.patient.location, 'return_visit': visit.pk})
         self.assertContains(comparison, 'Back to search results')
+        self.assertContains(comparison, 'Back to single visit')
+        self.assertNotContains(comparison, 'Back to recent visits')
+        self.assertContains(comparison, f'<form method="post" action="{visit_url}">')
         self.assertEqual({field.html_name: field.value() for field in comparison.context['return_search_form']}, restored)
         self.assertNotContains(self.client.get(visit_url), 'Back to search results')
 
