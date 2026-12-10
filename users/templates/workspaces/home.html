@@ -7,10 +7,19 @@
   {% elif from_platform %}<p>Platform administrator{% if can_review_visits %} · Read-only clinical access{% endif %}</p>{% endif %}
   <div class="actions">
     {% if from_platform %}<a class="button secondary" href="{% url 'platform_hospitals' %}">Back to manage hospitals</a>{% endif %}
-    {% if can_capture %}<a class="button" href="{% url 'workspace_submit_patient_details' hospital.pk %}">New patient visit</a>{% endif %}
+    {% if choose_hospital %}<a class="button secondary" href="{% url 'workspace_list' %}">Choose hospital</a>
+    {% elif hospital_invitations %}<a class="button secondary" href="{% url 'workspace_list' %}">Hospital invitations</a>{% endif %}
+    {% if can_capture %}
+      <a class="button" href="{% url 'workspace_submit_patient_details' hospital.pk %}">New patient visit</a>
+    {% elif treating_doctor %}
+      <button type="button" disabled>New patient visit</button>
+    {% endif %}
     {% if can_review_visits %}
-    <a class="button" href="{% url 'workspace_doctor_search' hospital.pk %}">Find records and compare photos</a>
-    <a class="button secondary" href="{% url 'workspace_recent_visits' hospital.pk %}">Recent visits</a>
+      <a class="button secondary" href="{% url 'workspace_recent_visits' hospital.pk %}">Recent visits</a>
+      <a class="button" href="{% url 'workspace_doctor_search' hospital.pk %}">Find records and compare photos</a>
+    {% elif treating_doctor %}
+      <button type="button" class="secondary" disabled>Recent visits</button>
+      <button type="button" disabled>Find records and compare photos</button>
     {% endif %}
     {% if manage_staff %}
     <a class="button" href="{% url 'hospital_staff' hospital.pk %}">Manage staff</a>

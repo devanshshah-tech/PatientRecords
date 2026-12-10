@@ -223,8 +223,21 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(self.client.get(reverse('index')), '(Invitation pending)')
         self.assertEqual(self.client.post(url).status_code, 302)
         self.assertEqual(self.client.post(url).status_code, 404)
-        self.assertContains(self.client.get(reverse('index')), '(Doctor)')
-        self.assertEqual(self.client.get(reverse('hospital_home', args=[self.anand.pk])).status_code, 200)
+        home = reverse('hospital_home', args=[self.anand.pk])
+        self.assertRedirects(self.client.get(reverse('index')), home)
+        dashboard = self.client.get(home)
+        self.assertContains(dashboard, '<p>Doctor</p>', html=True)
+        for action in ('New patient visit', 'Recent visits', 'Find records and compare photos'):
+            self.assertContains(dashboard, action)
+        for administrative_action in ('Manage staff', 'Manage access', 'Hospital workspaces'):
+            self.assertNotContains(dashboard, administrative_action)
+        with override_settings(HOSPITAL_WORKSPACES_ENABLED=False):
+            self.assertContains(self.client.get(home), '<button type="button" disabled>New patient visit</button>', html=True)
+        invited.user_permissions.add(Permission.objects.get(codename='compare_patients'))
+        original_home = self.client.get(reverse('index'))
+        self.assertContains(original_home, 'Open hospital')
+        self.assertContains(original_home, f'href="{reverse("doctor_search")}"')
+        self.assertNotContains(original_home, 'Hospital workspaces')
         self.assertEqual(self.client.get(reverse('hospital_staff', args=[self.anand.pk])).status_code, 403)
         self.login(invited, subject='synthetic-other-subject')
         self.assertEqual(self.client.get(reverse('hospital_home', args=[self.anand.pk])).status_code, 404)
@@ -296,7 +309,18 @@ class HospitalWorkspaceTests(TestCase):
         self.assertEqual(self.client.post(own_settings, {**info, 'logo_upload': synthetic_photo()}).status_code, 302)
         logo_url = reverse('hospital_logo', args=[self.anand.pk])
         self.assertEqual(self.client.get(logo_url)['Content-Type'], 'image/jpeg')
+        owner_workspace = self.client.get(reverse('hospital_home', args=[self.anand.pk]))
+        self.assertContains(owner_workspace, f'<img src="{logo_url}" alt="Synthetic Rename">', html=True)
+        self.assertNotContains(self.client.get(reverse('index')), f'src="{logo_url}"')
+        doctor = self.user('logo-doctor')
+        intern = self.user('logo-intern')
+        self.member(self.anand, doctor, 'doctor')
+        self.member(self.anand, intern, 'intern')
+        for member in (doctor, intern):
+            self.login(member)
+            self.assertContains(self.client.get(reverse('index'), follow=True), f'src="{logo_url}"')
         self.login(self.other_owner, mfa=True)
+        self.assertNotContains(self.client.get(reverse('index')), f'src="{logo_url}"')
         self.assertEqual(self.client.get(logo_url).status_code, 404)
 
     def test_existing_drive_status_follows_each_hospitals_stored_authorization(self):
