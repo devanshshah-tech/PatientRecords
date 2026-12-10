@@ -5,8 +5,10 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
+from django.db.models.deletion import ProtectedError
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -244,7 +246,7 @@ def platform_hospital_access(request, hospital_id):
 
 @login_required
 @require_GET
-def hospital_home(request, hospital_id):
+def hospital_home(request, hospital_id, clinical_dashboard=False):
     platform_hospital = platform_selected_hospital(request, hospital_id)
     if platform_hospital:
         hospital = platform_hospital
@@ -254,15 +256,22 @@ def hospital_home(request, hospital_id):
         hospital = member.hospital
     clinical = settings.HOSPITAL_WORKSPACES_ENABLED
     doctor = member is not None and member.role == ROLES.DOCTOR
+    manages_staff = member is not None and can_manage_staff(member)
+    can_review_visits = clinical and (bool(platform_hospital) or can_review_hospital_visits(member))
+    can_capture = clinical and member is not None and capture_assignments(member).exists()
+    if clinical_dashboard and not (can_review_visits or can_capture):
+        raise Http404
+    show_clinical = clinical_dashboard or not manages_staff
     return render(request, 'workspaces/home.html', {'hospital': hospital, 'member': member,
         'from_platform': bool(platform_hospital),
-        'treating_doctor': member is not None and member.can_treat,
+        'clinical_unavailable': doctor and member.can_treat and not clinical,
         'choose_hospital': doctor and active_memberships(request).exclude(hospital_id=hospital_id).exists(),
         'hospital_invitations': doctor and HospitalInvitation.pending().filter(
             email__in=verified_google_accounts(request)).exists(),
-        'manage_staff': member is not None and can_manage_staff(member),
-        'can_review_visits': clinical and (bool(platform_hospital) or can_review_hospital_visits(member)),
-        'can_capture': clinical and member is not None and capture_assignments(member).exists()})
+        'manage_staff': manages_staff and not clinical_dashboard,
+        'open_clinical_dashboard': manages_staff and not clinical_dashboard and (can_review_visits or can_capture),
+        'can_review_visits': show_clinical and can_review_visits,
+        'can_capture': show_clinical and can_capture})
 
 
 @login_required
@@ -363,6 +372,8 @@ def hospital_staff_edit(request, hospital_id, member_id):
         if not owner:
             staff = staff.filter(role__in=(ROLES.DOCTOR, ROLES.INTERN))
         member = get_object_or_404(staff, pk=member_id)
+        delete_url = (reverse('hospital_staff_delete', args=[hospital_id, member.pk])
+                      if not member.active and member.role in (ROLES.DOCTOR, ROLES.INTERN) else '')
         was_owner = member.active and member.role == ROLES.OWNER
         form = MembershipForm(request.POST or None, instance=member, is_owner=owner)
         if form.is_valid():
@@ -376,7 +387,34 @@ def hospital_staff_edit(request, hospital_id, member_id):
                     hospital.save(update_fields=['default_doctor'])
                 audit(request, 'hospital_membership_changed', hospital, member.pk)
                 return redirect('hospital_staff', hospital_id=hospital_id)
-    return render_form(request, 'Manage staff member', form, hospital)
+    return render(request, 'workspaces/form.html', {'title': 'Manage staff member',
+        'form': form, 'hospital': hospital, 'submit': 'Save', 'delete_url': delete_url})
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def hospital_staff_delete(request, hospital_id, member_id):
+    staff_member(request, hospital_id)
+    if response := mfa_required(request):
+        return response
+    with transaction.atomic():
+        hospital = Hospital.objects.select_for_update().defer('logo').get(pk=hospital_id)
+        staff_member(request, hospital_id)
+        member = get_object_or_404(hospital.memberships.select_related('user'),
+                                   pk=member_id, active=False, role__in=(ROLES.DOCTOR, ROLES.INTERN))
+        if request.method == 'GET':
+            return render(request, 'workspaces/staff_delete.html', {'hospital': hospital, 'member': member})
+        email = member.user.email
+        try:
+            member.delete()
+        except ProtectedError:
+            return render(request, 'workspaces/staff_delete.html',
+                          {'hospital': hospital, 'member': member, 'has_history': True}, status=409)
+        hospital.invitations.filter(email__iexact=email, accepted_by__isnull=True, revoked_at__isnull=True,
+                                    role__in=(ROLES.DOCTOR, ROLES.INTERN)).update(revoked_at=timezone.now())
+        audit(request, 'hospital_staff_deleted', hospital, member_id)
+    messages.success(request, 'Staff membership deleted.')
+    return redirect('hospital_staff', hospital_id=hospital_id)
 
 
 @login_required

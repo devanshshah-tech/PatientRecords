@@ -8,5 +8,6 @@
     {{ form.as_p }}
     <button>{{ submit }}</button>
   </form>
+  {% if delete_url %}<p><a class="button secondary" href="{{ delete_url }}">Delete</a></p>{% endif %}
 </section>
 {% endblock %}

@@ -33,7 +33,11 @@
       {% if not platform_status %}
         {% if can_submit %}<a class="button" href="{% url 'submit_patient_details' %}">New patient visit</a>{% endif %}
         {% if can_review %}<a class="button secondary" href="{% url 'recent_visits' %}">Recent visits</a><a class="button" href="{% url 'doctor_search' %}">Find records and compare photos</a>{% endif %}
-        {% if user.is_staff and perms.users.change_internaccess and not workspace_role %}<a class="button secondary" href="{% url 'admin:index' %}">Manage access</a>{% endif %}
+        {% if user.is_staff and perms.users.change_internaccess and not doctor_only %}
+          <a class="button secondary" href="{% url 'admin:index' %}">Manage access</a>
+        {% elif manage_hospital_access %}
+          <a class="button secondary" href="{% url 'hospital_staff' hospital.pk %}">Manage access</a>
+        {% endif %}
       {% endif %}
     </div>
     {% if not can_submit and not can_review and not workspace_role and not platform_status %}<p class="notice">Your access is not active. Ask your administrator to check your invitation or expiry date.</p>{% endif %}

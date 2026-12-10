@@ -23,7 +23,7 @@ from .case_numbers import ANAND
 from .models import Patient, Photo, AuditEvent, Visit, HospitalDriveConnection, HospitalMembership
 from .services import compress_photos, open_photo, photo_thumbnail, save_submission
 from .workspace_access import (
-    active_memberships, allowed_visits, can_review_hospital_visits, capture_assignments, clinical_membership,
+    active_memberships, allowed_visits, can_manage_staff, can_review_hospital_visits, capture_assignments, clinical_membership,
     platform_selected_hospital, platform_status,
     workspace_display_role,
 )
@@ -76,6 +76,7 @@ def index(request):
     workspace_role = None
     hospital = None
     doctor_only = False
+    manage_hospital_access = False
     if request.user.is_authenticated:
         platform = platform_status(request)
         workspace_role = workspace_display_role(request)
@@ -87,11 +88,14 @@ def index(request):
             if workspace_role:
                 memberships = list(active_memberships(request).select_related('hospital')[:2])
                 if len(memberships) == 1:
-                    hospital = memberships[0].hospital
+                    member = memberships[0]
+                    hospital = member.hospital
+                    manage_hospital_access = can_manage_staff(member)
                     if doctor_only and not review:
                         return redirect('hospital_home', hospital_id=hospital.pk)
     return render(request, 'index.html', {'can_submit': submit, 'can_review': review, 'platform_status': platform,
         'workspace_role': workspace_role, 'hospital': hospital, 'doctor_only': doctor_only,
+        'manage_hospital_access': manage_hospital_access,
         'display_name': display_name(request.user) if request.user.is_authenticated else '',
         'display_role': role})
 
