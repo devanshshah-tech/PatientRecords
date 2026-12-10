@@ -1,6 +1,6 @@
 # Hospital workspaces and self-service onboarding
 
-**Status** — Implementation in development. The workspace feature stays off by default. Production data, account permissions, and Google configuration have not been changed.
+**Status** — Platform roles are live. The staff-onboarding and treating-doctor changes are prepared for review. Workspace capture and review remain off by default.
 
 ## Goal
 
@@ -31,8 +31,8 @@ A platform superadmin can invite a new hospital owner by email from the website.
 | Role | Scope | Default authority |
 | --- | --- | --- |
 | Platform superadmin | Platform | Create and suspend workspaces, invite or recover an owner, and view limited operational status. Clinical access requires a separate hospital membership and clinical permission. |
-| Hospital owner | One hospital | Manage branding, staff, roles, rotations, OPDs and camps, and Drive setup. Can delegate selected management permissions within that hospital. |
-| Access manager | One hospital | Manage the staff and rotations their delegation permits. Only an owner can grant owner-level permissions or manage storage. |
+| Hospital administrator | One hospital | Manage branding, doctors and interns, the default doctor, rotations, OPDs and camps, and Drive setup. Platform administrators issue hospital administrator invitations. |
+| Existing hospital access manager | One hospital | Manage doctors, interns, and rotations within an existing delegation. |
 | Doctor | One hospital | Open assigned or explicitly shared visits, capture for assigned visits, and share visits they’re authorized to share. |
 | Intern | One hospital and an active assignment | Capture and submit with consent. Can open their own submission confirmation during active access. |
 | Hospital clinical reviewer | One hospital | Review all visits in that hospital when the owner specifically grants this permission. |
@@ -66,6 +66,8 @@ For interns, the case lookup supports submission to an authorized assignment. It
 
 - [ ] Bootstrap the initial platform superadmin through the restricted, idempotent operator command using private configuration. Keep the configured address outside tracked Markdown, fixtures, client code, logs, and migrations.
 - [x] Allow active platform superadmins to invite additional platform superadmins and revoke pending invitations from **Platform administrators**, including while hospital workspaces are disabled.
+- [x] Keep hospital administrator invitations independent from revoked platform roles. Require the separate **Manage hospitals** flow and deny platform administration to hospital administrators.
+- [x] Let hospital administrators select a default treating doctor and use the active rotation to scope the intern's doctor dropdown.
 - [ ] Confirm each address controls the intended verified Google identity before granting privileges, then bind the role to Google’s stable subject identifier. Check custom-domain identity ownership explicitly. If a configured address is an alias or shared mailbox, resolve its identity privately before enabling privileged access. Require MFA for platform superadmins and hospital owners, with a documented recovery path and verification before production.
 - [ ] Give platform superadmins a **Hospitals** page to create a workspace and enter the first owner’s email. Produce a time-limited, single-use invite bound to the workspace and verified recipient. Support resend and revocation. Use explicit send actions or a copyable invite with minimal content.
 - [ ] Build the owner’s setup checklist with hospital name and time zone, optional logo, optional staff invitations, and Drive readiness. The owner can finish and use the workspace without developer intervention. Define when the last owner can transfer ownership and how platform support recovers a workspace without granting itself clinical access.

@@ -168,7 +168,7 @@ def save_submission(user, details, photos, *, membership=None):
                 drive = HospitalDriveConnection.objects.filter(hospital=hospital,
                     state=HospitalDriveConnection.State.CONNECTED).first()
                 if drive is None:
-                    raise ValidationError('Photo storage is unavailable. Ask the hospital owner to connect Google Drive.')
+                    raise ValidationError('Photo storage is unavailable. Ask your hospital administrator to connect Google Drive.')
                 storage = HospitalDriveStorage(drive)
             visit = Visit.objects.create(patient=patient, submitted_by=user, consent_confirmed=True,
                 event_id=assignment.event_id if assignment else None,

@@ -6,6 +6,7 @@ import secrets
 from cryptography.fernet import InvalidToken
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.http import Http404
@@ -25,7 +26,7 @@ from .workspace_access import has_workspace_mfa, verified_google_accounts
 from .workspace_drive import (
     DRIVE_ACTIVATION_SCOPE, configured, credential_cipher, encrypt_credentials, oauth_flow, verify_drive,
 )
-from .workspace_views import audit, mfa_required, staff_member, workspace_enabled
+from .workspace_views import audit, mfa_required, staff_member
 
 
 def session_hash(request):
@@ -34,7 +35,7 @@ def session_hash(request):
     return sha256(request.session.session_key.encode()).hexdigest()
 
 
-@workspace_enabled
+@login_required
 @require_GET
 def hospital_drive_settings(request, hospital_id):
     owner = staff_member(request, hospital_id, owner_only=True)
@@ -45,7 +46,7 @@ def hospital_drive_settings(request, hospital_id):
         'drive_configured': configured()})
 
 
-@workspace_enabled
+@login_required
 @require_POST
 def begin_drive_connection(request, hospital_id):
     owner = staff_member(request, hospital_id, owner_only=True)
@@ -135,7 +136,7 @@ def activate_drive(request, attempt, credentials):
         audit(request, 'hospital_drive_connected', hospital, connection.pk)
 
 
-@workspace_enabled
+@login_required
 @require_GET
 def hospital_drive_callback(request):
     if not configured():

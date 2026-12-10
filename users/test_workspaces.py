@@ -153,7 +153,7 @@ class HospitalWorkspaceTests(TestCase):
         self.assertNotContains(self.client.get(recovery), 'Unused recovery codes')
         self.assertRedirects(self.client.post(enroll), administrators)
         self.assertContains(self.client.get(reverse('index')), 'Platform administrator')
-        self.assertEqual(self.client.get(reverse('platform_hospitals')).status_code, 404)
+        self.assertEqual(self.client.get(reverse('platform_hospitals')).status_code, 200)
         self.assertEqual(self.client.get(reverse('doctor_search')).status_code, 403)
 
         self.assertRedirects(self.client.post(administrators, {'email': invited.email.upper()}), administrators)
@@ -239,7 +239,42 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(self.client.get(reverse('index')), '(Invitation pending)')
         self.login(invited, mfa=True)
         self.assertEqual(self.client.post(url).status_code, 302)
-        self.assertContains(self.client.get(reverse('index')), '(Hospital owner)')
+        self.assertContains(self.client.get(reverse('index')), '(Hospital administrator)')
+
+    @override_settings(HOSPITAL_WORKSPACES_ENABLED=False)
+    def test_revoked_platform_user_can_accept_only_a_hospital_admin_invitation(self):
+        platform = self.user('platform-host', mfa=True)
+        operator = PlatformAdministrator.objects.create(email=platform.email, google_subject='subject-platform-host')
+        invited = self.user('clinic-manager')
+        prior = PlatformAdministrator.objects.create(
+            email=invited.email, google_subject='subject-clinic-manager', active=False)
+        self.login(platform, mfa=True)
+        self.assertRedirects(self.client.post(reverse('platform_hospital_access', args=[self.anand.pk]),
+            {'action': 'invite', 'owner_email': invited.email}), reverse('platform_hospitals'))
+        invitation = HospitalInvitation.pending().get(hospital=self.anand, email=invited.email)
+        EmailAddress.objects.create(user=invited, email=invited.email, verified=True)
+        self.login(invited)
+        accept = reverse('accept_hospital_invitation', args=[invitation.pk])
+        self.assertContains(self.client.post(accept), 'Set up authenticator', status_code=403)
+        self.assertEqual(self.client.get(reverse('mfa_activate_totp')).status_code, 200)
+        Authenticator.objects.create(user=invited, type=Authenticator.Type.TOTP, data={})
+        self.client.logout()
+        self.login(invited, mfa=True)
+        home = reverse('hospital_home', args=[self.anand.pk])
+        self.assertRedirects(self.client.post(accept), home)
+        self.assertContains(self.client.get(home), 'Hospital administrator')
+        staff = reverse('hospital_staff', args=[self.anand.pk])
+        self.assertContains(self.client.post(staff, {'email': 'synthetic-admin@example.test', 'role': 'owner'}),
+                            'Select a valid choice.')
+        self.assertRedirects(self.client.post(staff, {'email': 'synthetic-doctor@example.test', 'role': 'doctor'}), staff)
+        self.assertEqual(self.client.get(reverse('hospital_staff', args=[self.other.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('workspace_doctor_search', args=[self.anand.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('platform_administrators')).status_code, 403)
+        self.assertEqual(self.client.post(reverse('revoke_platform_administrator', args=[operator.pk])).status_code, 403)
+        operator.refresh_from_db()
+        prior.refresh_from_db()
+        self.assertTrue(operator.active)
+        self.assertFalse(prior.active)
 
     def test_staff_and_branding_are_isolated_even_with_two_memberships(self):
         self.member(self.other, self.owner, 'doctor')
@@ -313,11 +348,24 @@ class HospitalWorkspaceTests(TestCase):
         event = HospitalEvent.objects.create(hospital=self.anand, name='Synthetic OPD', kind='opd')
         rotation = HospitalAssignment.objects.create(event=event, doctor=clinician, intern=member,
             starts_at=timezone.now()-timedelta(days=1), ends_at=timezone.now()+timedelta(days=1))
+        foreign_doctor = self.member(self.other, doctor, 'doctor')
+        clinician.clinical_name = 'Dr. Synthetic'
+        clinician.save(update_fields=['clinical_name'])
+        self.login(self.owner, mfa=True)
+        settings_url = reverse('hospital_settings', args=[self.anand.pk])
+        hospital_fields = {'name': self.anand.name, 'time_zone': self.anand.time_zone}
+        self.assertContains(self.client.post(settings_url, {**hospital_fields, 'default_doctor': foreign_doctor.pk}),
+                            'Select a valid choice.')
+        self.assertEqual(self.client.post(settings_url, {**hospital_fields, 'default_doctor': clinician.pk}).status_code, 302)
         Patient.objects.create(hospital=self.other, patient_id='000001')
         drive = HospitalDriveConnection.objects.create(hospital=self.anand, owner_email=self.owner.email,
             google_subject='synthetic-storage', root_id='synthetic_root', credential=b'test')
         self.login(intern)
         url = reverse('workspace_submit_patient_details', args=[self.anand.pk])
+        capture = self.client.get(url)
+        self.assertContains(capture, 'Dr. Synthetic')
+        self.assertContains(capture, 'id="visit-details"')
+        self.assertEqual(capture.context['form'].initial['assignment'], rotation.pk)
         data = submission(assignment=rotation.pk, patient_images=synthetic_photo())
         with patch('users.workspace_drive.HospitalDriveStorage.save', return_value='drive/synthetic_photo') as save:
             response = self.client.post(url, data, HTTP_ACCEPT='application/json')

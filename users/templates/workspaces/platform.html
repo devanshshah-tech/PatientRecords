@@ -3,9 +3,9 @@
 {% block content %}
 <section class="card">
   <h1>Manage hospitals</h1>
-  <a href="{% url 'workspace_list' %}">Back to hospital workspaces</a>
+  <a href="{% url 'index' %}">Back to home</a>
   <h2>Add a hospital</h2>
-  <form method="post">{% csrf_token %}{{ form.as_p }}<button>Create and invite owner</button></form>
+  <form method="post">{% csrf_token %}{{ form.as_p }}<button>Create hospital and invite administrator</button></form>
 </section>
 <section class="card">
   <h2>Hospitals</h2>

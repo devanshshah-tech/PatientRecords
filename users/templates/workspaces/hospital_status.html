@@ -10,10 +10,10 @@
     <button>{{ hospital.active|yesno:"Suspend workspace,Reactivate workspace" }}</button>
   </form>
   {% if hospital.active %}
-  <h2>Invite an owner</h2>
+  <h2>Invite a hospital administrator</h2>
   <form method="post">{% csrf_token %}
     <input type="hidden" name="action" value="invite">
-    {{ form.as_p }}<button>Invite owner</button>
+    {{ form.as_p }}<button>Invite hospital administrator</button>
   </form>
   {% endif %}
   <a href="{% url 'platform_hospitals' %}">Back to manage hospitals</a>
