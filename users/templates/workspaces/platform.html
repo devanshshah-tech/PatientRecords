@@ -10,7 +10,8 @@
 <section class="card">
   <h2>Hospitals</h2>
   {% for hospital in hospitals %}
-    <p>{{ hospital.name }} &middot; {{ hospital.active|yesno:"Active,Suspended" }}
+    <p>{% if hospital.active %}<a href="{% url 'hospital_home' hospital.pk %}">{{ hospital.name }}</a>{% else %}{{ hospital.name }}{% endif %}
+      &middot; {{ hospital.active|yesno:"Active,Suspended" }}
       <a href="{% url 'platform_hospital_access' hospital.pk %}">Manage workspace</a></p>
   {% empty %}<p>No hospitals have been added.</p>{% endfor %}
 </section>

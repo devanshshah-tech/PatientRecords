@@ -23,7 +23,8 @@ from .case_numbers import ANAND
 from .models import Patient, Photo, AuditEvent, Visit, HospitalDriveConnection
 from .services import compress_photos, open_photo, photo_thumbnail, save_submission
 from .workspace_access import (
-    allowed_visits, can_review_hospital_visits, capture_assignments, clinical_membership, platform_status,
+    active_memberships, allowed_visits, can_review_hospital_visits, capture_assignments, clinical_membership,
+    platform_selected_hospital, platform_status,
     workspace_display_role,
 )
 from .workspace_forms import HospitalCaptureForm
@@ -67,6 +68,7 @@ def access_denied(request):
     return render(request, 'access_denied.html', status=403)
 
 
+@never_cache
 def index(request):
     submit, review = can_submit(request.user), can_review(request.user)
     role = ''
@@ -90,6 +92,10 @@ def review_scope(request, hospital_id):
         if not can_review(request.user):
             raise PermissionDenied
         return None, Visit.objects.filter(patient__hospital__isnull=True)
+    if settings.HOSPITAL_WORKSPACES_ENABLED:
+        hospital = platform_selected_hospital(request, hospital_id)
+        if hospital is not None:
+            return hospital, Visit.objects.filter(patient__hospital=hospital)
     member = clinical_membership(request, hospital_id)
     if not can_review_hospital_visits(member):
         raise PermissionDenied
@@ -209,10 +215,11 @@ def visit_detail(request, visit_id, hospital_id=None):
             recent_url = navigation['recent_url'] + '?' + urlencode({
                 **{key: value.isoformat() for key, value in dates.cleaned_data.items()}, 'page': page_number})
     navigation['recent_url'] = recent_url
+    can_share = bool(hospital and visit.treating_doctor_id and active_memberships(request).filter(
+        pk=visit.treating_doctor_id, can_treat=True).exists())
     with timezone.override(clinic_zone):
         return render(request, 'visit_detail.html', {'visit': first, 'submissions': submissions,
-            'opened_visit': visit, 'can_share_visit': bool(hospital and visit.treating_doctor.user_id == request.user.pk)
-            if visit.treating_doctor_id else False, **navigation, **search_return_context(request, hospital)})
+            'opened_visit': visit, 'can_share_visit': can_share, **navigation, **search_return_context(request, hospital)})
 
 
 @login_required
