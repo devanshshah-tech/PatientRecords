@@ -27,6 +27,7 @@ class Hospital(models.Model):
     time_zone = models.CharField(max_length=64, default='Asia/Kolkata', validators=[validate_time_zone])
     active = models.BooleanField(default=True)
     logo = models.BinaryField(null=True)
+    legacy_drive_authorized = models.BooleanField(default=False)
     default_doctor = models.ForeignKey('HospitalMembership', on_delete=models.SET_NULL, null=True, blank=True,
                                        related_name='+')
 

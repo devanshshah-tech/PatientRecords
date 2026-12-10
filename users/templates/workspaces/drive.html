@@ -3,8 +3,8 @@
 {% block content %}
 <section class="card">
   <h1>Photo storage</h1>
-  {% if existing_anand_storage %}
-    <p><strong>Existing Google Drive</strong> is configured for Anand’s original patient records.</p>
+  {% if hospital.legacy_drive_authorized %}
+    <p><strong>Google Drive is authorized</strong> for this hospital’s existing patient records.</p>
   {% endif %}
   {% if connection %}
     <p><strong>Workspace Google Drive</strong> &middot; {{ connection.get_state_display }} &middot; {{ connection.owner_email }}</p>
@@ -14,8 +14,9 @@
     {% csrf_token %}
     <button>{% if connection %}Reconnect workspace Drive{% else %}Connect workspace Drive{% endif %}</button>
   </form>
-  {% elif not connection and not existing_anand_storage %}
-    <p>No Google Drive connection is configured for this workspace.</p>
+  {% endif %}
+  {% if not connection and not hospital.legacy_drive_authorized %}
+    <p>Google Drive has not been authorized for this workspace.</p>
   {% endif %}
 </section>
 {% endblock %}
