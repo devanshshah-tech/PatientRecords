@@ -1,0 +1,24 @@
+{% extends 'workspaces/base.html' %}
+{% block title %}Manage staff | {{ hospital.name }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Manage staff</h1>
+  <form method="post">{% csrf_token %}{{ form.as_p }}<button>Invite staff member</button></form>
+  <p>Ask the recipient to sign in with the invited Google account and accept in Hospital workspaces.</p>
+</section>
+<section class="card">
+  <h2>Staff</h2>
+  {% for person in staff %}
+    <p>{{ person }} &middot; {{ person.get_role_display }} &middot; {{ person.active|yesno:"Active,Suspended" }}
+      <a href="{% url 'hospital_staff_edit' hospital.pk person.pk %}">Manage</a></p>
+  {% empty %}<p>No staff in this list.</p>{% endfor %}
+  <h2>Pending invitations</h2>
+  {% for invitation in invitations %}
+    <form method="post" action="{% url 'revoke_hospital_invitation' hospital.pk invitation.pk %}">
+      {% csrf_token %}
+      <p>{{ invitation.email }} &middot; {{ invitation.get_role_display }}</p>
+      <button class="secondary">Revoke invitation</button>
+    </form>
+  {% empty %}<p>No pending invitations.</p>{% endfor %}
+</section>
+{% endblock %}

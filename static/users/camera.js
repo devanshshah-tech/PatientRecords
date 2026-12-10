@@ -21,7 +21,9 @@
     const error = new Error(message); error.userMessage = message; return error;
   }
   function isConfirmationPath(path) {
-    return typeof path === 'string' && /^\/submit-patient-details\/saved\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/$/.test(path);
+    if (typeof path !== 'string') return false;
+    const prefix = new URL(form.action).pathname + 'saved/';
+    return path.startsWith(prefix) && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/$/.test(path.slice(prefix.length));
   }
   let stream = null;
   let photos = [];

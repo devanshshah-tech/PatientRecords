@@ -1,0 +1,21 @@
+{% extends 'workspaces/base.html' %}
+{% block content %}
+<section class="card">
+  <h1>{{ hospital.name }}</h1>
+  {% if hospital.active %}
+    <p>Suspension disables workspace access for its members.</p>
+  {% endif %}
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="{{ hospital.active|yesno:'suspend,reactivate' }}">
+    <button>{{ hospital.active|yesno:"Suspend workspace,Reactivate workspace" }}</button>
+  </form>
+  {% if hospital.active %}
+  <h2>Invite an owner</h2>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="invite">
+    {{ form.as_p }}<button>Invite owner</button>
+  </form>
+  {% endif %}
+  <a href="{% url 'platform_hospitals' %}">Back to manage hospitals</a>
+</section>
+{% endblock %}

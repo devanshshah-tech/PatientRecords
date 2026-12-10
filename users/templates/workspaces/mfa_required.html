@@ -1,0 +1,10 @@
+{% extends 'workspaces/base.html' %}
+{% block title %}Verify your account{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Two-factor authentication required</h1>
+  <p>Set up an authenticator and sign in again with a verification code to manage hospital access.</p>
+  <a class="button" href="{% url 'mfa_index' %}">Two-factor authentication settings</a>
+  <a class="button secondary" href="{% url 'workspace_list' %}">Back to hospital workspaces</a>
+</section>
+{% endblock %}

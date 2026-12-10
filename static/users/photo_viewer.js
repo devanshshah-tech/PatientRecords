@@ -50,7 +50,7 @@
     const link = event.target.closest('[data-photo-viewer]');
     if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const path = link.getAttribute('href');
-    if (!/^\/photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/i.test(path)) return;
+    if (!/^\/(?:workspaces\/[0-9a-f-]{36}\/)?photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/i.test(path)) return;
     event.preventDefault();
     if (dialog.open) return;
     opener = link;

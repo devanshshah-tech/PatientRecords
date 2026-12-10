@@ -6,6 +6,10 @@ from django.db import models
 from django.db.models.functions import Lower
 from django.utils import timezone
 from .case_numbers import ANAND, LOCATION_CHOICES, folder_words
+from .workspace_models import (
+    Hospital, HospitalAssignment, HospitalDriveAttempt, HospitalDriveConnection, HospitalEvent, HospitalInvitation,
+    HospitalMembership, HospitalSite, PlatformAdministrator, VisitReviewGrant,
+)
 
 
 def one_year_from_now():
@@ -51,9 +55,14 @@ class Patient(models.Model):
     patient_id = models.CharField(max_length=100)
     location = models.CharField(max_length=32, choices=LOCATION_CHOICES, default=ANAND)
     photo_bytes = models.PositiveBigIntegerField(default=0)
+    hospital = models.ForeignKey(Hospital, null=True, blank=True, on_delete=models.PROTECT)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['location', 'patient_id'], name='unique_case_per_location')]
+        constraints = [
+            models.UniqueConstraint(fields=['location', 'patient_id'], condition=models.Q(hospital__isnull=True),
+                                    name='unique_legacy_case_per_location'),
+            models.UniqueConstraint(fields=['hospital', 'patient_id'], name='unique_case_per_hospital'),
+        ]
         permissions = [('compare_patients', 'Can review patient photographs and compare visits')]
 
     def __str__(self):
@@ -71,6 +80,8 @@ class Visit(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
     consent_confirmed = models.BooleanField()
     details = models.JSONField()
+    event = models.ForeignKey(HospitalEvent, on_delete=models.PROTECT, null=True, blank=True)
+    treating_doctor = models.ForeignKey(HospitalMembership, on_delete=models.PROTECT, null=True, blank=True)
 
     class Meta:
         ordering = ['-created_at', '-pk']
@@ -91,6 +102,7 @@ class Photo(models.Model):
     image = models.FileField(upload_to=photo_path)
     size_bytes = models.PositiveIntegerField()
     thumbnail = models.BinaryField(null=True)
+    drive_connection = models.ForeignKey(HospitalDriveConnection, on_delete=models.PROTECT, null=True, blank=True)
 
 
 class AuditEvent(models.Model):
@@ -99,3 +111,4 @@ class AuditEvent(models.Model):
     action = models.CharField(max_length=50)
     object_id = models.CharField(max_length=100)
     details = models.JSONField(default=dict)
+    hospital = models.ForeignKey(Hospital, on_delete=models.PROTECT, null=True, blank=True)

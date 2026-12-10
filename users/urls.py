@@ -1,7 +1,8 @@
-from django.urls import path
+from django.urls import include, path
 from . import views
 
 urlpatterns = [
+    path('', include('users.workspace_urls')),
     path('privacy/', views.privacy_policy, name='privacy_policy'),
     path('health/', views.health, name='health'),
     path('', views.index, name='index'),

@@ -75,6 +75,14 @@ class ComparisonLookupForm(forms.Form):
         return normalize_case_number(self.cleaned_data['patient_id'])
 
 
+class HospitalDoctorSearchForm(DoctorSearchForm):
+    location = None
+
+
+class HospitalComparisonForm(ComparisonLookupForm):
+    location = None
+
+
 class RecentVisitsForm(forms.Form):
     start_date = forms.DateField(label='From', widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'))
     end_date = forms.DateField(label='Through', widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'))

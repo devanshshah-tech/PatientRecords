@@ -1,0 +1,165 @@
+"""Hospital ownership, membership, invitations, and clinical assignments."""
+
+from datetime import timedelta
+import uuid
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils import timezone
+
+
+def validate_time_zone(value):
+    try:
+        ZoneInfo(value)
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        raise ValidationError('Enter a valid time zone, such as Asia/Kolkata.') from error
+
+
+def invitation_expiry():
+    return timezone.now() + timedelta(days=7)
+
+
+class Hospital(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=150)
+    time_zone = models.CharField(max_length=64, default='Asia/Kolkata', validators=[validate_time_zone])
+    active = models.BooleanField(default=True)
+    logo = models.BinaryField(null=True)
+
+    def __str__(self):
+        return self.name
+
+
+class PlatformAdministrator(models.Model):
+    email = models.EmailField(unique=True)
+    google_subject = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    active = models.BooleanField(default=True)
+
+
+class HospitalMembership(models.Model):
+    class Role(models.TextChoices):
+        OWNER = 'owner', 'Hospital owner'
+        MANAGER = 'manager', 'Access manager'
+        DOCTOR = 'doctor', 'Doctor'
+        INTERN = 'intern', 'Intern'
+
+    hospital = models.ForeignKey(Hospital, on_delete=models.PROTECT, related_name='memberships')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                             related_name='hospital_memberships')
+    google_subject = models.CharField(max_length=255)
+    role = models.CharField(max_length=12, choices=Role.choices)
+    active = models.BooleanField(default=True)
+    can_treat = models.BooleanField(default=False)
+    review_all = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['hospital', 'user'], name='one_membership_per_hospital')]
+
+    def __str__(self):
+        return self.user.get_full_name() or self.user.email
+
+
+class HospitalInvitation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    hospital = models.ForeignKey(Hospital, on_delete=models.PROTECT, related_name='invitations')
+    email = models.EmailField()
+    role = models.CharField(max_length=12, choices=HospitalMembership.Role.choices)
+    expires_at = models.DateTimeField(default=invitation_expiry)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    accepted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                    null=True, blank=True, related_name='+')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['hospital', 'email'],
+            condition=models.Q(accepted_by__isnull=True, revoked_at__isnull=True),
+            name='one_pending_invitation_per_hospital')]
+
+    @classmethod
+    def pending(cls):
+        return cls.objects.filter(accepted_by__isnull=True, revoked_at__isnull=True,
+                                  expires_at__gt=timezone.now(), hospital__active=True)
+
+
+class HospitalSite(models.Model):
+    hospital = models.ForeignKey(Hospital, on_delete=models.PROTECT, related_name='sites')
+    name = models.CharField(max_length=150)
+
+    def __str__(self):
+        return self.name
+
+
+class HospitalEvent(models.Model):
+    class Kind(models.TextChoices):
+        OPD = 'opd', 'OPD'
+        CAMP = 'camp', 'Camp'
+
+    hospital = models.ForeignKey(Hospital, on_delete=models.PROTECT, related_name='events')
+    site = models.ForeignKey(HospitalSite, on_delete=models.PROTECT, null=True, blank=True)
+    name = models.CharField(max_length=150)
+    kind = models.CharField(max_length=4, choices=Kind.choices)
+    archived = models.BooleanField(default=False)
+
+    def __str__(self):
+        return self.name
+
+
+class HospitalAssignment(models.Model):
+    event = models.ForeignKey(HospitalEvent, on_delete=models.PROTECT)
+    doctor = models.ForeignKey(HospitalMembership, on_delete=models.PROTECT, related_name='doctor_assignments')
+    intern = models.ForeignKey(HospitalMembership, on_delete=models.PROTECT, null=True, blank=True,
+                              related_name='intern_assignments')
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(ends_at__gt=models.F('starts_at')),
+                                              name='hospital_assignment_end_after_start')]
+
+    def __str__(self):
+        return f'{self.event} · {self.doctor.user.get_full_name() or self.doctor.user.email}'
+
+
+class VisitReviewGrant(models.Model):
+    visit = models.ForeignKey('users.Visit', on_delete=models.PROTECT, related_name='review_grants')
+    grantee = models.ForeignKey(HospitalMembership, on_delete=models.PROTECT)
+    granted_by = models.ForeignKey(HospitalMembership, on_delete=models.PROTECT, related_name='+')
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['visit', 'grantee'], name='one_grant_per_visit_reviewer')]
+
+
+class HospitalDriveConnection(models.Model):
+    class State(models.TextChoices):
+        CONNECTED = 'connected', 'Connected'
+        RECONNECT = 'reconnect', 'Reconnect required'
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    hospital = models.ForeignKey(Hospital, on_delete=models.PROTECT, related_name='drive_connections')
+    owner_email = models.EmailField()
+    google_subject = models.CharField(max_length=255, unique=True)
+    root_id = models.CharField(max_length=255)
+    credential = models.BinaryField()
+    version = models.PositiveIntegerField(default=1)
+    state = models.CharField(max_length=12, choices=State.choices, default=State.CONNECTED)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['hospital'], name='one_drive_connection_per_hospital')]
+
+
+class HospitalDriveAttempt(models.Model):
+    state_hash = models.CharField(max_length=64, primary_key=True)
+    hospital = models.ForeignKey(Hospital, on_delete=models.CASCADE)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    session_hash = models.CharField(max_length=64)
+    expected_email = models.EmailField()
+    expected_subject = models.CharField(max_length=255)
+    encrypted_verifier = models.BinaryField()
+    nonce = models.CharField(max_length=64)
+    connection_version = models.PositiveIntegerField(default=0)
+    expires_at = models.DateTimeField(db_index=True)
+    consumed_at = models.DateTimeField(null=True, blank=True)

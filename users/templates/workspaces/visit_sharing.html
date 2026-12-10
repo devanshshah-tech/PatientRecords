@@ -1,0 +1,17 @@
+{% extends 'workspaces/base.html' %}
+{% block title %}Share visit{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Share visit {{ visit.visit_number }}</h1>
+  <a class="button secondary" href="{% url 'workspace_visit_detail' hospital.pk visit.pk %}">Back to visit</a>
+  <form method="post">{% csrf_token %}{{ form.as_p }}<button>Grant access</button></form>
+  <h2>Current grants</h2>
+  {% for grant in grants %}
+    <form method="post" action="{% url 'revoke_visit_grant' hospital.pk visit.pk grant.pk %}">
+      {% csrf_token %}
+      <p>{{ grant.grantee }} &middot; Until {{ grant.expires_at|date:"d M Y, H:i T" }}</p>
+      <button class="secondary">Revoke access</button>
+    </form>
+  {% empty %}<p>No current grants.</p>{% endfor %}
+</section>
+{% endblock %}

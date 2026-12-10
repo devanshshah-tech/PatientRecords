@@ -1,5 +1,6 @@
 from datetime import datetime, time, timedelta
 from io import BytesIO
+import logging
 import warnings
 from zoneinfo import ZoneInfo
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -11,7 +12,12 @@ from django.db.models import F, Max
 from django.utils import timezone
 from .case_numbers import ANAND, TF, normalize_case_number, folder_words
 from .access import can_submit
-from .models import Patient, Visit, Photo, AuditEvent
+from .models import Patient, Visit, Photo, AuditEvent, HospitalMembership, HospitalDriveConnection
+from .workspace_access import capture_assignments
+from .workspace_drive import HospitalDriveStorage, RevokedHospitalDriveGrant
+
+
+logger = logging.getLogger(__name__)
 
 
 def make_thumbnail(source):
@@ -31,10 +37,23 @@ def photo_thumbnail(photo):
     if photo.thumbnail is not None:
         return photo.thumbnail
     # Older records get a thumbnail on first access. Keep the original reference.
-    with photo.image.open('rb') as source:
+    with open_photo(photo) as source:
         thumbnail = make_thumbnail(source)
     Photo.objects.filter(pk=photo.pk, thumbnail__isnull=True).update(thumbnail=thumbnail)
     return thumbnail
+
+
+def open_photo(photo):
+    hospital_id = photo.visit.patient.hospital_id
+    if hospital_id is None and photo.drive_connection_id is None:
+        return photo.image.open('rb')
+    if hospital_id is None or photo.drive_connection_id is None or photo.drive_connection.hospital_id != hospital_id:
+        raise OSError('Invalid private photo storage reference.')
+    try:
+        return HospitalDriveStorage(photo.drive_connection).open(photo.image.name, 'rb')
+    except RevokedHospitalDriveGrant as error:
+        error.mark_reconnect_required()
+        raise
 
 
 def compress_photos(files):
@@ -68,7 +87,7 @@ def compress_photos(files):
     return results
 
 
-def save_submission(user, details, photos):
+def save_submission(user, details, photos, *, membership=None):
     if not settings.CLINICAL_UPLOADS_ENABLED:
         raise ValidationError('Saving visits is disabled while private storage is being prepared.')
     if not photos or any(not photo for photo in photos):
@@ -78,30 +97,49 @@ def save_submission(user, details, photos):
     if details.get('previous_opd_number'):
         details['previous_opd_number'] = normalize_case_number(details['previous_opd_number'], strict=True)
     location = TF if details.get('tf_shift') else ANAND
+    assignment = details.pop('assignment', None)
+    hospital = membership.hospital if membership else None
+    location_fields = {'hospital': hospital, 'location': location} if hospital is None else {'hospital': hospital}
     written = []
     try:
         with transaction.atomic():
-            if not can_submit(user):
+            drive = None
+            if hospital:
+                membership = HospitalMembership.objects.select_for_update(of=('self',)).filter(
+                    pk=membership.pk, user=user, active=True, hospital__active=True).first()
+                assignment = (capture_assignments(membership).select_for_update(of=('self',))
+                              .filter(pk=assignment.pk).first()) if membership and assignment else None
+                if assignment is None:
+                    raise ValidationError('Your rotation has ended or been revoked.')
+                if membership.can_treat:
+                    details['name_of_intern'] = ''
+            elif not can_submit(user):
                 raise ValidationError('Your access has expired or been revoked.')
             if not details.get('consent_confirmed'):
                 raise ValidationError('Patient consent is required.')
-            existing = Visit.objects.filter(submission_id=details['submission_id']).first()
+            matching_submission = Visit.objects.filter(submission_id=details['submission_id'], patient__hospital=hospital)
+            existing = matching_submission.first()
             if existing:
-                if existing.submitted_by_id != user.pk or (existing.patient.patient_id != details['patient_id'] or existing.patient.location != location):
+                if (existing.submitted_by_id != user.pk or existing.patient.patient_id != details['patient_id']
+                        or (hospital is None and existing.patient.location != location)
+                        or (assignment and (existing.event_id != assignment.event_id
+                                            or existing.treating_doctor_id != assignment.doctor_id))):
                     raise ValidationError('Invalid submission identifier.')
                 return existing
             # Serialize same-location Drive folder creation across different patients.
             # Transaction-scoped PostgreSQL advisory locks work through pooling too.
-            if (settings.PHOTO_STORAGE == 'drive' and connection.vendor == 'postgresql'
+            if (hospital is None and settings.PHOTO_STORAGE == 'drive' and connection.vendor == 'postgresql'
                     and not settings.DRIVE_LOCATION_FOLDER_IDS.get(location)):
                 with connection.cursor() as cursor:
                     cursor.execute('SELECT pg_advisory_xact_lock(%s, %s)', [731420, 1 if location == ANAND else 2])
-            patient, _ = Patient.objects.get_or_create(patient_id=details['patient_id'], location=location)
+            patient, _ = Patient.objects.get_or_create(patient_id=details['patient_id'], **location_fields)
             Patient.objects.select_for_update().get(pk=patient.pk)
             # A simultaneous retry can have committed while waiting for this patient lock.
-            existing = Visit.objects.filter(submission_id=details['submission_id']).first()
+            existing = matching_submission.first()
             if existing:
-                if existing.submitted_by_id != user.pk or existing.patient_id != patient.pk:
+                if (existing.submitted_by_id != user.pk or existing.patient_id != patient.pk
+                        or (assignment and (existing.event_id != assignment.event_id
+                                            or existing.treating_doctor_id != assignment.doctor_id))):
                     raise ValidationError('Invalid submission identifier.')
                 return existing
             size = sum(len(photo) for photo in photos)
@@ -111,10 +149,11 @@ def save_submission(user, details, photos):
                 raise ValidationError('This patient has reached the photograph storage limit. Contact a doctor.')
             visits = Visit.objects.filter(patient=patient)
             submitted_at = timezone.now()
-            clinic_timezone = ZoneInfo('Asia/Kolkata')
+            clinic_timezone = ZoneInfo(hospital.time_zone if hospital else 'Asia/Kolkata')
             clinic_day = timezone.localdate(submitted_at, clinic_timezone)
             start = datetime.combine(clinic_day, time.min, clinic_timezone)
-            same_day_number = (visits.filter(created_at__gte=start, created_at__lt=start + timedelta(days=1),
+            same_encounter = visits.filter(event=assignment.event, treating_doctor=assignment.doctor) if assignment else visits
+            same_day_number = (same_encounter.filter(created_at__gte=start, created_at__lt=start + timedelta(days=1),
                 visit_number__isnull=False).order_by('visit_number').values_list('visit_number', flat=True).first())
             if same_day_number is None:
                 visit_number = (visits.aggregate(number=Max('visit_number'))['number'] or 0) + 1
@@ -122,27 +161,46 @@ def save_submission(user, details, photos):
                 visit_number = same_day_number
             previous = visits.order_by('visit_number', 'created_at', 'pk').first()
             patient_folder = previous.patient_folder_name if previous else ''
-            if not patient_folder:
+            if hospital is None and not patient_folder:
                 first_details = previous.details if previous else details
                 patient_folder = f'{patient.patient_id}_{folder_words(first_details.get("name_of_patient", ""))}_{folder_words(first_details.get("diagnosis", ""))}'
+            if hospital:
+                drive = HospitalDriveConnection.objects.filter(hospital=hospital,
+                    state=HospitalDriveConnection.State.CONNECTED).first()
+                if drive is None:
+                    raise ValidationError('Photo storage is unavailable. Ask the hospital owner to connect Google Drive.')
+                storage = HospitalDriveStorage(drive)
             visit = Visit.objects.create(patient=patient, submitted_by=user, consent_confirmed=True,
+                event_id=assignment.event_id if assignment else None,
+                treating_doctor_id=assignment.doctor_id if assignment else None,
                 visit_number=visit_number, created_at=submitted_at, patient_folder_name=patient_folder,
                 submission_id=details['submission_id'],
                 opd_number=details['opd_number'], case_year=details['case_year'],
                 details={k: v for k, v in details.items() if k not in ('patient_id', 'consent_confirmed', 'submission_id')})
             for data in photos:
-                photo = Photo(visit=visit, size_bytes=len(data), thumbnail=make_thumbnail(BytesIO(data)))
-                photo.image.save('capture.jpg', ContentFile(data), save=False)
-                written.append((photo.image.storage, photo.image.name))
+                photo = Photo(visit=visit, size_bytes=len(data), thumbnail=make_thumbnail(BytesIO(data)),
+                              drive_connection=drive)
+                if drive:
+                    photo.image = storage.save(f'{photo.pk.hex}.jpg', ContentFile(data))
+                    written.append((storage, photo.image.name))
+                else:
+                    photo.image.save('capture.jpg', ContentFile(data), save=False)
+                    written.append((photo.image.storage, photo.image.name))
                 photo.save()
-            AuditEvent.objects.create(actor=user, action='submission', object_id=str(visit.pk))
+            AuditEvent.objects.create(actor=user, hospital=hospital, action='submission', object_id=str(visit.pk))
             return visit
     except Exception as error:
+        if isinstance(error, RevokedHospitalDriveGrant):
+            error.mark_reconnect_required()
         for storage, name in written:
-            storage.delete(name)
-        if isinstance(error, IntegrityError):
+            try:
+                storage.delete(name)
+            except OSError:
+                logger.warning('clinical_photo_cleanup_failed')
+        if isinstance(error, IntegrityError) and hospital is None:
             existing = Visit.objects.filter(submission_id=details['submission_id'], submitted_by=user,
-                patient__patient_id=details['patient_id'], patient__location=location).first()
+                patient__hospital__isnull=True, patient__patient_id=details['patient_id'],
+                patient__location=location).first()
             if existing:
                 return existing
         raise

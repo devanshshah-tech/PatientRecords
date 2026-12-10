@@ -25,10 +25,15 @@ if render_hostname:
 SITE_ID = 1
 PREVIEW_MODE = os.getenv('PREVIEW_MODE', 'false').lower() == 'true'
 CLINICAL_UPLOADS_ENABLED = os.getenv('CLINICAL_UPLOADS_ENABLED', 'true').lower() == 'true'
+HOSPITAL_WORKSPACES_ENABLED = os.getenv('HOSPITAL_WORKSPACES_ENABLED', 'false').lower() == 'true'
+HOSPITAL_DRIVE_CLIENT_ID = os.getenv('HOSPITAL_DRIVE_CLIENT_ID', '')
+HOSPITAL_DRIVE_CLIENT_SECRET = os.getenv('HOSPITAL_DRIVE_CLIENT_SECRET', '')
+HOSPITAL_DRIVE_REDIRECT_URI = os.getenv('HOSPITAL_DRIVE_REDIRECT_URI', '')
+HOSPITAL_DRIVE_KEYS = [key.strip() for key in os.getenv('HOSPITAL_DRIVE_KEYS', '').split(',') if key.strip()]
 INSTALLED_APPS = [
     'django.contrib.admin', 'django.contrib.auth', 'django.contrib.contenttypes',
     'django.contrib.sessions', 'django.contrib.messages', 'django.contrib.staticfiles',
-    'django.contrib.sites', 'users', 'allauth', 'allauth.account',
+    'django.contrib.sites', 'users', 'allauth', 'allauth.account', 'allauth.mfa',
     'allauth.socialaccount', 'allauth.socialaccount.providers.google',
 ]
 MIDDLEWARE = [
@@ -91,7 +96,11 @@ ACCOUNT_EMAIL_VERIFICATION = 'none'
 ACCOUNT_ADAPTER = 'users.adapters.ClosedAccountAdapter'
 ACCOUNT_USER_DISPLAY = 'users.identity.user_display'
 SOCIALACCOUNT_ADAPTER = 'users.adapters.InvitedSocialAdapter'
-SOCIALACCOUNT_ONLY = True
+# allauth MFA requires its account routes. The public login remains Google-only.
+SOCIALACCOUNT_ONLY = False
+MFA_ADAPTER = 'users.adapters.EncryptedMFAAdapter'
+MFA_TOTP_ISSUER = 'Patient Records'
+MFA_RECOVERY_CODES_SHOW_ONCE = True
 SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
 SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False
 SOCIALACCOUNT_PROVIDERS = {'google': {'APP': {
