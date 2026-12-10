@@ -77,6 +77,11 @@ def pending_platform_admin(request):
         active=True, google_subject__isnull=True, email__in=accounts)
 
 
+def platform_invitation_pending(email):
+    return PlatformAdministrator.objects.filter(
+        active=True, google_subject__isnull=True, email=email.lower()).exists()
+
+
 def is_platform_admin(request):
     return PlatformAdministrator.objects.filter(
         active=True, google_subject__in=verified_google_accounts(request).values()).exists()

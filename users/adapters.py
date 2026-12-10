@@ -1,6 +1,7 @@
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.mfa.utils import is_mfa_enabled
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
+from allauth.socialaccount.models import SocialAccount
 from allauth.core.exceptions import ImmediateHttpResponse
 from django.shortcuts import redirect
 from django.contrib.auth import get_user_model
@@ -12,7 +13,9 @@ from django.conf import settings
 from django.utils.crypto import salted_hmac
 import base64
 from .access import active_grant, can_review
-from .workspace_access import authoritative_google_email, recent_platform_google_signin, workspace_signin_allowed
+from .workspace_access import (
+    authoritative_google_email, platform_invitation_pending, recent_platform_google_signin, workspace_signin_allowed,
+)
 
 
 class ClosedAccountAdapter(DefaultAccountAdapter):
@@ -57,7 +60,7 @@ class InvitedSocialAdapter(DefaultSocialAccountAdapter):
             return False
         candidates = list(get_user_model().objects.filter(email__iexact=email)[:2])
         return len(candidates) == 1 and candidates[0].is_active and (
-            can_review(candidates[0]) or active_grant(email))
+            can_review(candidates[0]) or active_grant(email) or platform_invitation_pending(email))
 
     def allowed(self, sociallogin):
         if sociallogin.account.provider != 'google':
@@ -84,6 +87,16 @@ class InvitedSocialAdapter(DefaultSocialAccountAdapter):
                                 email__iexact=identity.email,
                                 defaults={'email': identity.email.lower(), 'verified': True})
                             profile = sociallogin.account.extra_data or {}
+                            profile_email = profile.get('email')
+                            if (not sociallogin.account.pk and authoritative_google_email(profile, identity.email)
+                                    and isinstance(profile_email, str) and profile_email.lower() == identity.email.lower()
+                                    and platform_invitation_pending(identity.email)):
+                                account, _ = SocialAccount.objects.get_or_create(
+                                    provider='google', uid=sociallogin.account.uid,
+                                    defaults={'user': sociallogin.user, 'extra_data': profile})
+                                if account.user_id != sociallogin.user.pk:
+                                    raise IntegrityError
+                                sociallogin.account = account
                             changed = []
                             for field, key in [('first_name', 'given_name'), ('last_name', 'family_name')]:
                                 value = profile.get(key)
