@@ -22,7 +22,7 @@ from .forms import (
 from .case_numbers import ANAND
 from .models import Patient, Photo, AuditEvent, Visit, HospitalDriveConnection
 from .services import compress_photos, open_photo, photo_thumbnail, save_submission
-from .workspace_access import allowed_visits, capture_assignments, clinical_membership
+from .workspace_access import allowed_visits, capture_assignments, clinical_membership, workspace_display_role
 from .workspace_forms import HospitalCaptureForm
 from .identity import display_name, display_role
 from .drive_storage import DriveStorageError
@@ -66,9 +66,12 @@ def access_denied(request):
 
 def index(request):
     submit, review = can_submit(request.user), can_review(request.user)
+    role = ''
+    if request.user.is_authenticated:
+        role = workspace_display_role(request) or display_role(request.user)
     return render(request, 'index.html', {'can_submit': submit, 'can_review': review,
         'display_name': display_name(request.user) if request.user.is_authenticated else '',
-        'display_role': display_role(request.user) if request.user.is_authenticated else ''})
+        'display_role': role})
 
 
 def review_scope(request, hospital_id):

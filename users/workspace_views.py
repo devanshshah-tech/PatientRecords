@@ -1,5 +1,6 @@
 from functools import wraps
 
+from allauth.mfa.utils import is_mfa_enabled
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -41,7 +42,8 @@ def audit(request, action, hospital=None, object_id=''):
 
 def mfa_required(request):
     if not has_workspace_mfa(request):
-        return render(request, 'workspaces/mfa_required.html', status=403)
+        return render(request, 'workspaces/mfa_required.html',
+                      {'authenticator_active': is_mfa_enabled(request.user)}, status=403)
     return None
 
 

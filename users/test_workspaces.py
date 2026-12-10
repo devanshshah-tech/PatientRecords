@@ -96,12 +96,26 @@ class HospitalWorkspaceTests(TestCase):
         self.login(self.other_owner, mfa=True)
         self.assertEqual(self.client.post(url).status_code, 404)
         self.login(invited)
+        self.assertContains(self.client.get(reverse('index')), '(Invitation pending)')
         self.assertEqual(self.client.post(url).status_code, 302)
         self.assertEqual(self.client.post(url).status_code, 404)
+        self.assertContains(self.client.get(reverse('index')), '(Doctor)')
         self.assertEqual(self.client.get(reverse('hospital_home', args=[self.anand.pk])).status_code, 200)
         self.assertEqual(self.client.get(reverse('hospital_staff', args=[self.anand.pk])).status_code, 403)
         self.login(invited, subject='synthetic-other-subject')
         self.assertEqual(self.client.get(reverse('hospital_home', args=[self.anand.pk])).status_code, 404)
+
+    def test_owner_enrollment_distinguishes_authenticator_setup_from_a_verified_signin(self):
+        invited = self.user('new-owner', mfa=True)
+        invitation = HospitalInvitation.objects.create(hospital=self.anand, email=invited.email, role='owner')
+        self.login(invited)
+        url = reverse('accept_hospital_invitation', args=[invitation.pk])
+        response = self.client.post(url)
+        self.assertContains(response, 'Your authenticator is active.', status_code=403)
+        self.assertContains(self.client.get(reverse('index')), '(Invitation pending)')
+        self.login(invited, mfa=True)
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.assertContains(self.client.get(reverse('index')), '(Hospital owner)')
 
     def test_staff_and_branding_are_isolated_even_with_two_memberships(self):
         self.member(self.other, self.owner, 'doctor')

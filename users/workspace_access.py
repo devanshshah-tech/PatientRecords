@@ -83,6 +83,26 @@ def is_platform_admin(request):
         active=True, google_subject__in=verified_google_accounts(request).values()).exists()
 
 
+def workspace_display_role(request):
+    if not settings.HOSPITAL_WORKSPACES_ENABLED:
+        return None
+    accounts = verified_google_accounts(request)
+    if not accounts:
+        return None
+    if PlatformAdministrator.objects.filter(active=True, google_subject__in=accounts.values()).exists():
+        return 'Platform administrator'
+    roles = list(HospitalMembership.objects.filter(user=request.user, google_subject__in=accounts.values(),
+        active=True, hospital__active=True).values_list('role', flat=True).distinct()[:2])
+    if len(roles) == 1:
+        return HospitalMembership.Role(roles[0]).label
+    if roles:
+        return 'Hospital member'
+    if (HospitalInvitation.pending().filter(email__in=accounts).exists()
+            or PlatformAdministrator.objects.filter(active=True, google_subject__isnull=True, email__in=accounts).exists()):
+        return 'Invitation pending'
+    return None
+
+
 def can_manage_staff(member):
     return member.role in (HospitalMembership.Role.OWNER, HospitalMembership.Role.MANAGER)
 
