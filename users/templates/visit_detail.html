@@ -4,17 +4,19 @@
 <section class="card">
   <p class="eyebrow">Doctor workspace · Single visit</p>
   <h1>{{ visit.details.name_of_patient }}</h1>
-  <p>UHID / Case No.: {{ visit.patient.patient_id }} &middot; {{ visit.patient.get_location_display }} &middot; Visit {{ visit.visit_number }}</p>
-  <p>{{ visit.created_at|date:'d M Y' }} (India time)</p>
+  <p>UHID / Case No.: {{ visit.patient.patient_id }} &middot; {{ hospital.name|default:visit.patient.get_location_display }} &middot; Visit {{ visit.visit_number }}</p>
+  <p>{{ visit.created_at|date:'d M Y' }} ({{ hospital.time_zone|default:"India time" }})</p>
+  {% if hospital %}<p>{{ opened_visit.event.name }} &middot; Treating doctor: {{ opened_visit.treating_doctor }}</p>{% endif %}
   <div class="actions">
     {% if recent_url %}<a class="button secondary" href="{{ recent_url }}">Back to recent visits</a>{% endif %}
     {% include 'back_to_search.html' %}
-    <a class="button secondary" href="{% url 'doctor_search' %}">Back to patient records</a>
-    <a class="button secondary" href="{% url 'index' %}">Back to home</a>
-    <form method="post" action="{% url 'comparison' %}">
+    <a class="button secondary" href="{{ search_url }}">Back to patient records</a>
+    <a class="button secondary" href="{{ home_url }}">Back to home</a>
+    {% if can_share_visit %}<a class="button secondary" href="{% url 'share_hospital_visit' hospital.pk opened_visit.pk %}">Share this visit</a>{% endif %}
+    <form method="post" action="{{ compare_url }}">
       {% csrf_token %}
       <input type="hidden" name="patient_id" value="{{ visit.patient.patient_id }}">
-      <input type="hidden" name="location" value="{{ visit.patient.location }}">
+      {% if not hospital %}<input type="hidden" name="location" value="{{ visit.patient.location }}">{% endif %}
       {% for field in comparison_search_form %}{{ field.as_hidden }}{% endfor %}
       <button>Compare across visits</button>
     </form>
@@ -22,10 +24,10 @@
   <h2>Photographs from this visit</h2>
   {% for submission in submissions %}
   <section class="comparison-visit">
-    <h3>Submitted at {{ submission.created_at|date:'H:i' }} IST</h3>
+    <h3>Submitted at {{ submission.created_at|date:'H:i T' }}</h3>
     <p>Age at visit: {{ submission.details.age }} &middot; Case year: {{ submission.case_year }}</p>
     <p>Diagnosis: {{ submission.details.diagnosis }}</p>
-    <p>Intern: {{ submission.details.name_of_intern|default:"Not recorded" }}</p>
+    {% if hospital %}<p>Submitted by: {{ submission.submitted_by.get_full_name|default:submission.submitted_by.email }}</p>{% else %}<p>Intern: {{ submission.details.name_of_intern|default:"Not recorded" }}</p>{% endif %}
     <div class="gallery">
       {% for photo in submission.photos.all %}
         {% include 'photo_thumbnail.html' with photo=photo visit=visit photo_timestamp=submission.created_at %}

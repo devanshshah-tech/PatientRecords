@@ -93,6 +93,12 @@ test('rotation fits the new orientation and resets when another photo opens', ()
   b.image.emit('load');
   assert.match(b.image.style.transform, /rotate\(0deg\)/);
 });
+test('opens originals on a hospital-scoped photo route', () => {
+  const b = browser();
+  b.link.path = '/workspaces/22222222-2222-4222-8222-222222222222' + b.link.path;
+  assert.equal(b.open().prevented, true);
+  assert.equal(b.image.src, b.link.path);
+});
 test('external and modified links retain normal navigation', () => {
   const b = browser(); b.link.path = 'https://external.example/photos/11111111-1111-4111-8111-111111111111/';
   assert.equal(b.open().prevented, undefined); assert.equal(b.image.src, undefined);

@@ -4,9 +4,12 @@ class ClinicalPrivacyMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
-        if request.path.startswith(('/submit-patient-details/', '/doctor/', '/photos/', '/admin/')):
+        if request.path.startswith(('/submit-patient-details/', '/doctor/', '/photos/', '/admin/',
+                                    '/workspaces/', '/platform/', '/accounts/')):
             response['Cache-Control'] = 'no-store, private'
             response['Pragma'] = 'no-cache'
             response['X-Robots-Tag'] = 'noindex, nofollow'
+        if request.path == '/workspaces/drive/callback/':
+            response['Referrer-Policy'] = 'no-referrer'
         response['Permissions-Policy'] = 'camera=(self), microphone=(), geolocation=()'
         return response

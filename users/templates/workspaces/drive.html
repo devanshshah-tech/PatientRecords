@@ -1,0 +1,19 @@
+{% extends 'workspaces/base.html' %}
+{% block title %}Photo storage{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Photo storage</h1>
+  {% if connection %}
+    <p>Status: {{ connection.get_state_display }} &middot; {{ connection.owner_email }}</p>
+  {% else %}
+    <p>Connect a Google account controlled by this hospital to use its My Drive for original photos.</p>
+  {% endif %}
+  <p>Google sign-in and photo storage are separate. The hospital owner who connects this account can reconnect it later.</p>
+  {% if drive_configured %}
+  <form method="post" action="{% url 'begin_drive_connection' hospital.pk %}">
+    {% csrf_token %}
+    <button>{% if connection %}Reconnect Google Drive{% else %}Connect Google Drive{% endif %}</button>
+  </form>
+  {% else %}<p>Google Drive setup is unavailable until the platform operator configures the integration.</p>{% endif %}
+</section>
+{% endblock %}

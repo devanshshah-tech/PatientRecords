@@ -1,0 +1,12 @@
+{% extends 'workspaces/base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>{{ title }}</h1>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button>{{ submit }}</button>
+  </form>
+</section>
+{% endblock %}

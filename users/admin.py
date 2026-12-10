@@ -127,6 +127,9 @@ class AuditEventAdmin(admin.ModelAdmin):
     list_display = ('created_at', 'actor', 'action', 'object_id')
     readonly_fields = ('actor', 'created_at', 'action', 'object_id', 'details')
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(hospital__isnull=True)
+
     def has_add_permission(self, request):
         return False
 

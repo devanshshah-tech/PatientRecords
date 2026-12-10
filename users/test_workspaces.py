@@ -1,0 +1,284 @@
+from datetime import timedelta
+from io import StringIO
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from allauth.account.internal.flows.login import record_authentication
+from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount
+from cryptography.fernet import Fernet
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.test import Client, RequestFactory, TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+from google.auth.exceptions import RefreshError
+from google.oauth2.credentials import Credentials
+
+from .models import (
+    Hospital, HospitalAssignment, HospitalDriveAttempt, HospitalDriveConnection, HospitalEvent, HospitalInvitation,
+    HospitalMembership, Patient, Photo, PlatformAdministrator, Visit,
+)
+from .workspace_drive import SCOPES, RevokedHospitalDriveGrant, configured, credentials_for, encrypt_credentials
+from .tests import submission, synthetic_photo
+
+
+@override_settings(HOSPITAL_WORKSPACES_ENABLED=True, STORAGES={
+    'default': {'BACKEND': 'users.storage.PrivateFileStorage'},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+})
+class HospitalWorkspaceTests(TestCase):
+    def setUp(self):
+        self.anand = Hospital.objects.create(name='Synthetic Anand')
+        self.other = Hospital.objects.create(name='Synthetic Other')
+        self.owner = self.user('owner', mfa=True)
+        self.other_owner = self.user('other-owner', mfa=True)
+        self.member(self.anand, self.owner, 'owner')
+        self.member(self.other, self.other_owner, 'owner')
+
+    def user(self, label, *, mfa=False):
+        address = f'{label}@example.test'
+        user = get_user_model().objects.create_user(label, email=address)
+        SocialAccount.objects.create(user=user, provider='google', uid=f'subject-{label}',
+            extra_data={'email': address, 'email_verified': True, 'hd': 'example.test'})
+        if mfa:
+            Authenticator.objects.create(user=user, type=Authenticator.Type.TOTP, data={})
+        return user
+
+    def member(self, hospital, user, role, **kwargs):
+        return HospitalMembership.objects.create(hospital=hospital, user=user, role=role,
+            google_subject=f'subject-{user.username}', can_treat=role == 'doctor', **kwargs)
+
+    def login(self, user, *, mfa=False, client=None, subject=None):
+        client = client or self.client
+        client.force_login(user)
+        request = RequestFactory().get('/')
+        request.session = client.session
+        record_authentication(request, user, 'socialaccount', provider='google',
+                              uid=subject or f'subject-{user.username}')
+        if mfa:
+            record_authentication(request, user, 'mfa')
+        request.session.save()
+        return client
+
+    def test_platform_bootstrap_requires_verified_google_subject_and_mfa(self):
+        operator = self.user('operator', mfa=True)
+        with patch.dict('os.environ', {'PLATFORM_SUPERADMIN_EMAILS': f'{operator.email},other-operator@example.test'}):
+            output = StringIO()
+            call_command('bootstrap_platform_admins', stdout=output)
+            call_command('bootstrap_platform_admins', stdout=output)
+        self.assertEqual(PlatformAdministrator.objects.count(), 2)
+        self.assertNotIn(operator.email, output.getvalue())
+        self.login(operator)
+        self.assertEqual(self.client.post(reverse('enroll_platform_admin')).status_code, 403)
+        self.login(operator, mfa=True)
+        self.assertEqual(self.client.post(reverse('enroll_platform_admin')).status_code, 302)
+        self.assertEqual(PlatformAdministrator.objects.get(email=operator.email).google_subject, 'subject-operator')
+        response = self.client.post(reverse('platform_hospitals'), {
+            'name': 'Synthetic Client', 'time_zone': 'Asia/Kolkata', 'owner_email': self.other_owner.email,
+        })
+        self.assertEqual(response.status_code, 302)
+        hospital = Hospital.objects.get(name='Synthetic Client')
+        self.assertTrue(HospitalInvitation.pending().filter(hospital=hospital, email=self.other_owner.email).exists())
+        self.assertEqual(self.client.get(reverse('hospital_home', args=[hospital.pk])).status_code, 404)
+        self.assertEqual(self.client.get('/accounts/password/reset/').status_code, 404)
+
+    def test_invitation_can_only_be_accepted_once_by_invited_identity(self):
+        invited = self.user('invited')
+        self.login(self.owner, mfa=True)
+        response = self.client.post(reverse('hospital_staff', args=[self.anand.pk]),
+                                    {'email': invited.email.upper(), 'role': 'doctor'})
+        self.assertEqual(response.status_code, 302)
+        invite = HospitalInvitation.pending().get(hospital=self.anand)
+        url = reverse('accept_hospital_invitation', args=[invite.pk])
+        self.login(self.other_owner, mfa=True)
+        self.assertEqual(self.client.post(url).status_code, 404)
+        self.login(invited)
+        self.assertContains(self.client.get(reverse('index')), '(Invitation pending)')
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.assertEqual(self.client.post(url).status_code, 404)
+        self.assertContains(self.client.get(reverse('index')), '(Doctor)')
+        self.assertEqual(self.client.get(reverse('hospital_home', args=[self.anand.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('hospital_staff', args=[self.anand.pk])).status_code, 403)
+        self.login(invited, subject='synthetic-other-subject')
+        self.assertEqual(self.client.get(reverse('hospital_home', args=[self.anand.pk])).status_code, 404)
+
+    def test_owner_enrollment_distinguishes_authenticator_setup_from_a_verified_signin(self):
+        invited = self.user('new-owner', mfa=True)
+        invitation = HospitalInvitation.objects.create(hospital=self.anand, email=invited.email, role='owner')
+        self.login(invited)
+        url = reverse('accept_hospital_invitation', args=[invitation.pk])
+        response = self.client.post(url)
+        self.assertContains(response, 'Your authenticator is active.', status_code=403)
+        self.assertContains(self.client.get(reverse('index')), '(Invitation pending)')
+        self.login(invited, mfa=True)
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.assertContains(self.client.get(reverse('index')), '(Hospital owner)')
+
+    def test_staff_and_branding_are_isolated_even_with_two_memberships(self):
+        self.member(self.other, self.owner, 'doctor')
+        self.login(self.owner, mfa=True)
+        own_settings = reverse('hospital_settings', args=[self.anand.pk])
+        foreign_settings = reverse('hospital_settings', args=[self.other.pk])
+        info = {'name': 'Synthetic Rename', 'time_zone': 'Asia/Kolkata'}
+        self.assertEqual(self.client.post(foreign_settings, info).status_code, 403)
+        other_member = HospitalMembership.objects.get(user=self.other_owner)
+        edit_foreign_in_anand = reverse('hospital_staff_edit', args=[self.anand.pk, other_member.pk])
+        self.assertEqual(self.client.post(edit_foreign_in_anand, {'role': 'doctor'}).status_code, 404)
+        fake_logo = SimpleUploadedFile('synthetic.svg', b'<svg/>')
+        self.assertContains(self.client.post(own_settings, {**info, 'logo_upload': fake_logo}),
+                            'Choose a valid PNG or JPEG logo.')
+        self.assertEqual(self.client.post(own_settings, {**info, 'logo_upload': synthetic_photo()}).status_code, 302)
+        logo_url = reverse('hospital_logo', args=[self.anand.pk])
+        self.assertEqual(self.client.get(logo_url)['Content-Type'], 'image/jpeg')
+        self.login(self.other_owner, mfa=True)
+        self.assertEqual(self.client.get(logo_url).status_code, 404)
+
+    def test_visit_and_photo_authorization_is_scoped_and_grants_revoke_immediately(self):
+        treating, reviewer = self.user('treating'), self.user('reviewer')
+        doctor = self.member(self.anand, treating, 'doctor')
+        guest = self.member(self.anand, reviewer, 'doctor')
+        reviewer.user_permissions.add(Permission.objects.get(codename='compare_patients'))
+        event = HospitalEvent.objects.create(hospital=self.anand, name='Synthetic camp', kind='camp')
+        patient = Patient.objects.create(hospital=self.anand, patient_id='000001')
+        visit = Visit.objects.create(patient=patient, event=event, treating_doctor=doctor, submitted_by=treating,
+            case_year='2026', consent_confirmed=True, visit_number=1, details={'name_of_patient': 'Synthetic Case'})
+        retake = Visit.objects.create(patient=patient, event=event, treating_doctor=doctor, submitted_by=treating,
+            case_year='2026', consent_confirmed=True, visit_number=1, details={'name_of_patient': 'Synthetic Case'})
+        photo = Photo.objects.create(visit=visit, image='drive/synthetic', thumbnail=b'synthetic', size_bytes=9)
+        retake_photo = Photo.objects.create(visit=retake, image='drive/synthetic_retake', thumbnail=b'retake', size_bytes=6)
+        foreign_patient = Patient.objects.create(hospital=self.other, patient_id='000001')
+        foreign_visit = Visit.objects.create(patient=foreign_patient, submitted_by=self.other_owner,
+            case_year='2026', consent_confirmed=True, visit_number=1, details={'name_of_patient': 'Different Hospital'})
+        foreign_photo = Photo.objects.create(visit=foreign_visit, image='drive/synthetic_foreign', thumbnail=b'foreign', size_bytes=7)
+        detail_url = reverse('workspace_visit_detail', args=[self.anand.pk, visit.pk])
+        photo_url = reverse('workspace_private_thumbnail', args=[self.anand.pk, photo.pk])
+        self.login(reviewer)
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+        self.assertEqual(self.client.get(photo_url).status_code, 404)
+        self.assertEqual(self.client.get(reverse('private_thumbnail', args=[photo.pk])).status_code, 404)
+        self.login(treating)
+        share_url = reverse('share_hospital_visit', args=[self.anand.pk, visit.pk])
+        self.assertEqual(self.client.post(share_url, {
+            'grantee': guest.pk, 'expires_at': (timezone.now() + timedelta(days=1)).isoformat(),
+        }).status_code, 302)
+        reviewing_client = self.login(reviewer, client=Client())
+        self.assertContains(reviewing_client.get(detail_url), 'Synthetic Case')
+        delivered = reviewing_client.get(photo_url)
+        self.assertEqual(delivered.content, b'synthetic')
+        self.assertEqual(delivered['Cache-Control'], 'no-store, private')
+        self.assertEqual(reviewing_client.get(reverse('workspace_private_thumbnail',
+            args=[self.anand.pk, retake_photo.pk])).content, b'retake')
+        comparison = reviewing_client.post(reverse('workspace_comparison', args=[self.anand.pk]),
+            {'patient_id': '1', 'photos': [photo.pk, foreign_photo.pk]})
+        self.assertEqual(comparison.context['selected'], [])
+        self.assertNotContains(comparison, 'Different Hospital')
+        legacy_search = reviewing_client.post(reverse('doctor_search'), {'patient_id': '1'})
+        self.assertNotContains(legacy_search, 'Synthetic Case')
+        grant = visit.review_grants.get()
+        revoke_url = reverse('revoke_visit_grant', args=[self.anand.pk, visit.pk, grant.pk])
+        self.assertEqual(self.client.post(revoke_url).status_code, 302)
+        self.assertEqual(reviewing_client.get(photo_url).status_code, 404)
+
+    def test_rotation_expiry_blocks_submission_and_scopes_external_storage(self):
+        intern, doctor = self.user('intern'), self.user('doctor')
+        member = self.member(self.anand, intern, 'intern')
+        clinician = self.member(self.anand, doctor, 'doctor')
+        event = HospitalEvent.objects.create(hospital=self.anand, name='Synthetic OPD', kind='opd')
+        rotation = HospitalAssignment.objects.create(event=event, doctor=clinician, intern=member,
+            starts_at=timezone.now()-timedelta(days=1), ends_at=timezone.now()+timedelta(days=1))
+        Patient.objects.create(hospital=self.other, patient_id='000001')
+        drive = HospitalDriveConnection.objects.create(hospital=self.anand, owner_email=self.owner.email,
+            google_subject='synthetic-storage', root_id='synthetic_root', credential=b'test')
+        self.login(intern)
+        url = reverse('workspace_submit_patient_details', args=[self.anand.pk])
+        data = submission(assignment=rotation.pk, patient_images=synthetic_photo())
+        with patch('users.workspace_drive.HospitalDriveStorage.save', return_value='drive/synthetic_photo') as save:
+            response = self.client.post(url, data, HTTP_ACCEPT='application/json')
+        self.assertEqual(response.status_code, 201)
+        photo = Photo.objects.get(drive_connection=drive)
+        self.assertEqual(photo.visit.patient.hospital, self.anand)
+        self.assertEqual(photo.visit.treating_doctor, clinician)
+        self.assertEqual(photo.visit.submitted_by, intern)
+        save.assert_called_once()
+        rotation.revoked_at = timezone.now()
+        rotation.save(update_fields=['revoked_at'])
+        self.assertEqual(self.client.get(response.json()['redirect_url']).status_code, 403)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_drive_reconnect_cancellation_and_replay_preserve_working_credentials(self):
+        self.login(self.owner, mfa=True)
+        redirect_uri = 'https://records.example.test' + reverse('hospital_drive_callback')
+        with override_settings(HOSPITAL_DRIVE_CLIENT_ID='synthetic-client', HOSPITAL_DRIVE_CLIENT_SECRET='test-secret',
+                               HOSPITAL_DRIVE_REDIRECT_URI=redirect_uri, HOSPITAL_DRIVE_KEYS=[Fernet.generate_key().decode()]):
+            drive = HospitalDriveConnection(hospital=self.anand, owner_email=self.owner.email,
+                google_subject='subject-owner', root_id='synthetic_root')
+            original = Credentials('synthetic-access', refresh_token='synthetic-refresh', scopes=SCOPES)
+            drive.credential = encrypt_credentials(drive, original)
+            drive.save()
+            url = reverse('begin_drive_connection', args=[self.anand.pk])
+            start = self.client.post(url)
+            self.assertEqual(start.status_code, 302)
+            authorization = parse_qs(urlsplit(start.url).query)
+            self.assertEqual(authorization['code_challenge_method'], ['S256'])
+            callback = reverse('hospital_drive_callback')
+            state = authorization['state'][0]
+            self.assertEqual(self.client.get(callback, {'state': state, 'error': 'access_denied'}).status_code, 302)
+            self.assertEqual(self.client.get(callback, {'state': state, 'code': 'test'}).status_code, 404)
+            self.assertEqual(HospitalDriveAttempt.objects.filter(consumed_at__isnull=False).count(), 1)
+            drive.refresh_from_db()
+            self.assertEqual(drive.version, 1)
+            self.assertEqual(credentials_for(drive).refresh_token, 'synthetic-refresh')
+            self.assertNotIn(b'synthetic-refresh', bytes(drive.credential))
+            state = parse_qs(urlsplit(self.client.post(url).url).query)['state'][0]
+            refreshed = Credentials('new-access', refresh_token='new-refresh', scopes=SCOPES)
+            with (patch('users.workspace_drive_views.verified_credentials', return_value=refreshed),
+                  patch('users.workspace_drive_views.verify_drive') as verify):
+                self.assertEqual(self.client.get(callback, {'state': state, 'code': 'test'}).status_code, 302)
+            drive.refresh_from_db()
+            verify.assert_called_once()
+            self.assertEqual(drive.version, 2)
+            self.assertEqual(drive.root_id, 'synthetic_root')
+            self.assertEqual(credentials_for(drive).refresh_token, 'new-refresh')
+
+    def test_http_oauth_callback_is_only_allowed_for_an_opted_in_local_pilot(self):
+        path = reverse('hospital_drive_callback')
+        with override_settings(DEBUG=True, HOSPITAL_DRIVE_ALLOW_LOCAL_HTTP=True,
+                HOSPITAL_DRIVE_CLIENT_ID='synthetic', HOSPITAL_DRIVE_CLIENT_SECRET='synthetic',
+                HOSPITAL_DRIVE_KEYS=[Fernet.generate_key().decode()],
+                HOSPITAL_DRIVE_REDIRECT_URI=f'http://localhost:8765{path}'):
+            self.assertTrue(configured())
+            with override_settings(DEBUG=False):
+                self.assertFalse(configured())
+            with override_settings(HOSPITAL_DRIVE_ALLOW_LOCAL_HTTP=False):
+                self.assertFalse(configured())
+            with override_settings(HOSPITAL_DRIVE_REDIRECT_URI=f'http://localhost.example.test:8765{path}'):
+                self.assertFalse(configured())
+
+    def test_stale_revocation_cannot_overwrite_a_new_drive_connection(self):
+        original = Credentials('synthetic-access', refresh_token='synthetic-refresh', scopes=SCOPES)
+        with override_settings(HOSPITAL_DRIVE_KEYS=[Fernet.generate_key().decode()],
+                               HOSPITAL_DRIVE_CLIENT_ID='synthetic', HOSPITAL_DRIVE_CLIENT_SECRET='synthetic'):
+            drive = HospitalDriveConnection(hospital=self.anand, owner_email=self.owner.email,
+                google_subject='subject-owner', root_id='synthetic_root')
+            drive.credential = encrypt_credentials(drive, original)
+            drive.save()
+            credentials = credentials_for(drive)
+            with patch.object(Credentials, 'refresh',
+                              side_effect=RefreshError('synthetic', {'error': 'invalid_grant'})):
+                with self.assertRaises(RevokedHospitalDriveGrant) as failure:
+                    credentials.refresh(None)
+            HospitalDriveConnection.objects.filter(pk=drive.pk).update(version=2)
+            failure.exception.mark_reconnect_required()
+            drive.refresh_from_db()
+            self.assertEqual(drive.state, HospitalDriveConnection.State.CONNECTED)
+
+            with patch.object(Credentials, 'refresh',
+                              side_effect=RefreshError('synthetic', {'error': 'invalid_grant'})):
+                with self.assertRaises(RevokedHospitalDriveGrant) as failure:
+                    credentials_for(drive).refresh(None)
+            failure.exception.mark_reconnect_required()
+            drive.refresh_from_db()
+            self.assertEqual(drive.state, HospitalDriveConnection.State.RECONNECT)

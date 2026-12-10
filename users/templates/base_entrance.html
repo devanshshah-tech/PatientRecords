@@ -12,7 +12,10 @@
 <body>
   {% include 'site_header.html' %}
   <main>
-    <div class="hospital-identity"><img src="{% static 'Hospital_Logo.jpg' %}" alt="Anand Hospital" width="702" height="198"></div>
+    {% block branding %}
+      {% if hospital %}{% include 'workspaces/branding.html' %}
+      {% elif not workspaces_enabled %}<div class="hospital-identity"><img src="{% static 'Hospital_Logo.jpg' %}" alt="Anand Hospital" width="702" height="198"></div>{% endif %}
+    {% endblock %}
     {% for message in messages %}<p role="status" class="notice">{{ message }}</p>{% endfor %}
     {% block content %}{% endblock %}
   </main>

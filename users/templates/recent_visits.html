@@ -1,11 +1,12 @@
 {% extends 'base_entrance.html' %}
+{% load clinical_urls %}
 {% block title %}Recent visits{% endblock %}
 {% block content %}
 <section class="card">
   <p class="eyebrow">Doctor workspace</p><h1>Recent visits</h1>
-  <a class="button secondary" href="{% url 'index' %}">Back to home</a>
-  <p>Visits from both hospitals. Dates and times are in India time (IST). Choose the same date in both fields to view one day.</p>
-  <form method="get">{{ form.as_p }}<div class="actions"><button>Show visits</button><a class="button secondary" href="{% url 'recent_visits' %}">Today</a></div></form>
+  <a class="button secondary" href="{{ home_url }}">Back to home</a>
+  <p>{% if hospital %}Visits at {{ hospital.name }}. Dates and times are in {{ hospital.time_zone }}.{% else %}Visits from both hospitals. Dates and times are in India time (IST).{% endif %} Choose the same date in both fields to view one day.</p>
+  <form method="get">{{ form.as_p }}<div class="actions"><button>Show visits</button><a class="button secondary" href="{{ recent_url }}">Today</a></div></form>
 </section>
 {% if page is not None %}
 <section class="card">
@@ -14,11 +15,11 @@
   {% for visit in page %}
   <article class="photo-card">
     <h3>{{ visit.details.name_of_patient }}</h3>
-    <p>UHID / Case No.: {{ visit.patient.patient_id }} &middot; {{ visit.patient.get_location_display }} &middot; Visit {{ visit.visit_number }}<br>
-    {{ visit.created_at|date:'d M Y, H:i' }} IST<br>
+    <p>UHID / Case No.: {{ visit.patient.patient_id }} &middot; {{ hospital.name|default:visit.patient.get_location_display }} &middot; Visit {{ visit.visit_number }}<br>
+    {{ visit.created_at|date:'d M Y, H:i T' }}<br>
     Visit reason: {{ visit.details.diagnosis }}<br>
     Intern: {{ visit.details.name_of_intern }} &middot; {{ visit.photo_count }} photo{{ visit.photo_count|pluralize }}</p>
-    <a class="button secondary" href="{% url 'visit_detail' visit.pk %}?recent=1&amp;{{ date_query }}&amp;page={{ page.number }}">View visit and photos</a>
+    <a class="button secondary" href="{% clinical_url 'visit_detail' hospital visit.pk %}?recent=1&amp;{{ date_query }}&amp;page={{ page.number }}">View visit and photos</a>
   </article>
   {% empty %}<p>No visits were added during these dates.</p>{% endfor %}
   {% if page.paginator.num_pages > 1 %}

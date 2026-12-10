@@ -58,6 +58,21 @@ function browser(uploadsEnabled = true) {
   return {ids, state, window, document, navigator};
 }
 
+test('workspace capture accepts confirmation only under the same workspace', async () => {
+  const b = browser();
+  const workspace = '/workspaces/11111111-1111-4111-8111-111111111111';
+  const confirmation = workspace + confirmationPath;
+  b.ids['patient-form'].action = 'https://clinic.example.test' + workspace + '/submit-patient-details/';
+  await b.ids['start-camera'].emit('click');
+  await b.ids['capture-photo'].emit('click');
+  b.state.response = {status: 201, ok: true, json: async () => ({redirect_url: confirmationPath})};
+  await b.ids['patient-form'].emit('submit');
+  assert.deepEqual(b.state.navigations, []);
+  b.state.response = {status: 201, ok: true, json: async () => ({redirect_url: confirmation})};
+  await b.ids['patient-form'].emit('submit');
+  assert.deepEqual(b.state.navigations, [confirmation]);
+});
+
 test('camera requires patient consent and secure context', async () => {
   const b = browser();
   b.ids.id_consent_confirmed.checked = false;

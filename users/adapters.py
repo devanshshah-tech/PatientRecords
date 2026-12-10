@@ -5,12 +5,34 @@ from django.shortcuts import redirect
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from allauth.account.models import EmailAddress
+from allauth.mfa.adapter import DefaultMFAAdapter
+from cryptography.fernet import Fernet, MultiFernet
+from django.conf import settings
+from django.utils.crypto import salted_hmac
+import base64
 from .access import active_grant, can_review
+from .workspace_access import authoritative_google_email, workspace_signin_allowed
 
 
 class ClosedAccountAdapter(DefaultAccountAdapter):
     def is_open_for_signup(self, request):
         return False
+
+    def authenticate(self, request, **credentials):
+        return None
+
+
+class EncryptedMFAAdapter(DefaultMFAAdapter):
+    def cipher(self):
+        return MultiFernet([Fernet(base64.urlsafe_b64encode(salted_hmac(
+            'patientrecords.mfa.v1', '', secret=secret, algorithm='sha256').digest()))
+            for secret in [settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS]])
+
+    def encrypt(self, text):
+        return self.cipher().encrypt(text.encode()).decode()
+
+    def decrypt(self, encrypted_text):
+        return self.cipher().decrypt(encrypted_text.encode()).decode()
 
 
 class InvitedSocialAdapter(DefaultSocialAccountAdapter):
@@ -19,7 +41,7 @@ class InvitedSocialAdapter(DefaultSocialAccountAdapter):
         # carrying its hosted-domain claim. An arbitrary third-party Google
         # account's email_verified flag alone is insufficient for linking.
         profile = login.account.extra_data or {}
-        authoritative = email.lower().endswith('@gmail.com') or bool(profile.get('hd'))
+        authoritative = authoritative_google_email(profile, email)
         if login.account.provider != 'google' or not authoritative:
             return False
         if not any(e.verified and e.email.lower() == email.lower() for e in login.email_addresses):
@@ -33,7 +55,8 @@ class InvitedSocialAdapter(DefaultSocialAccountAdapter):
             return False
         verified = [e.email for e in sociallogin.email_addresses if e.verified]
         return bool(verified) and (any(active_grant(e) for e in verified) or
-            (sociallogin.is_existing and can_review(sociallogin.user)))
+            (sociallogin.is_existing and can_review(sociallogin.user)) or
+            workspace_signin_allowed(sociallogin, verified))
 
     def pre_social_login(self, request, sociallogin):
         if not self.allowed(sociallogin):

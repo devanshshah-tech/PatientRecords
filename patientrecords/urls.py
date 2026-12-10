@@ -14,7 +14,8 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
+from django.http import Http404
 from django.shortcuts import redirect
 from django.conf.urls import handler404
 
@@ -22,8 +23,15 @@ def user_login_redirect(request):
     # Redirect users to Google OAuth login
     return redirect("/accounts/google/login/")
 
+
+def unavailable_password_route(request):
+    raise Http404
+
+
 urlpatterns = [
     path('admin/', admin.site.urls),  # Admin login works with Django's default login page
+    path('accounts/login/', user_login_redirect),
+    re_path(r'^accounts/password/', unavailable_password_route),
     path('accounts/', include("allauth.urls")),  # Allauth URLs for OAuth login
     path('', include("users.urls")),  # User-defined views
     path('login/', user_login_redirect, name="login"),  # Custom login route for users

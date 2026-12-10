@@ -1,0 +1,146 @@
+from allauth.account.authentication import get_authentication_records
+from allauth.mfa.utils import is_mfa_enabled
+from allauth.socialaccount.models import SocialAccount
+from django.conf import settings
+from django.http import Http404
+from django.core.exceptions import PermissionDenied
+from django.db.models import Exists, OuterRef, Q
+from django.utils import timezone
+
+from .models import HospitalAssignment, HospitalInvitation, HospitalMembership, PlatformAdministrator, Visit, VisitReviewGrant
+
+
+def authoritative_google_email(profile, email):
+    return email.lower().endswith('@gmail.com') or bool(profile.get('hd'))
+
+
+def verified_google_accounts(request):
+    user = request.user
+    if not user.is_authenticated or not user.is_active:
+        return {}
+    subject = next((record.get('uid') for record in reversed(get_authentication_records(request, user))
+                    if record.get('method') == 'socialaccount' and record.get('provider') == 'google'), None)
+    if not subject:
+        return {}
+    accounts = {}
+    for account in SocialAccount.objects.filter(user=user, provider='google', uid=subject):
+        profile = account.extra_data or {}
+        email = profile.get('email', '')
+        verified = profile.get('email_verified') is True or profile.get('verified_email') is True
+        if isinstance(email, str) and verified and authoritative_google_email(profile, email):
+            accounts[email.lower()] = account.uid
+    return accounts
+
+
+def workspace_signin_allowed(sociallogin, verified):
+    if not settings.HOSPITAL_WORKSPACES_ENABLED:
+        return False
+    profile = sociallogin.account.extra_data or {}
+    emails = [email.lower() for email in verified if authoritative_google_email(profile, email)]
+    if not emails:
+        return False
+    subject = sociallogin.account.uid
+    if PlatformAdministrator.objects.filter(active=True).filter(
+            Q(google_subject=subject) | Q(google_subject__isnull=True, email__in=emails)).exists():
+        return True
+    if HospitalInvitation.pending().filter(email__in=emails).exists():
+        return True
+    # Memberships belong to an established account, not a matching email string.
+    if not sociallogin.is_existing or not sociallogin.user.is_active:
+        return False
+    return HospitalMembership.objects.filter(user=sociallogin.user, google_subject=subject,
+        active=True, hospital__active=True).exists()
+
+
+def active_memberships(request):
+    if not settings.HOSPITAL_WORKSPACES_ENABLED:
+        return HospitalMembership.objects.none()
+    subjects = list(verified_google_accounts(request).values())
+    if not subjects:
+        return HospitalMembership.objects.none()
+    return HospitalMembership.objects.filter(user=request.user, google_subject__in=subjects,
+        active=True, hospital__active=True)
+
+
+def workspace_membership(request, hospital_id):
+    member = active_memberships(request).select_related('hospital').defer('hospital__logo').filter(
+        hospital_id=hospital_id).first()
+    if member is None:
+        raise Http404
+    return member
+
+
+def pending_platform_admin(request):
+    accounts = verified_google_accounts(request)
+    return PlatformAdministrator.objects.filter(
+        active=True, google_subject__isnull=True, email__in=accounts)
+
+
+def is_platform_admin(request):
+    if not settings.HOSPITAL_WORKSPACES_ENABLED:
+        return False
+    return PlatformAdministrator.objects.filter(
+        active=True, google_subject__in=verified_google_accounts(request).values()).exists()
+
+
+def workspace_display_role(request):
+    if not settings.HOSPITAL_WORKSPACES_ENABLED:
+        return None
+    accounts = verified_google_accounts(request)
+    if not accounts:
+        return None
+    if PlatformAdministrator.objects.filter(active=True, google_subject__in=accounts.values()).exists():
+        return 'Platform administrator'
+    roles = list(HospitalMembership.objects.filter(user=request.user, google_subject__in=accounts.values(),
+        active=True, hospital__active=True).values_list('role', flat=True).distinct()[:2])
+    if len(roles) == 1:
+        return HospitalMembership.Role(roles[0]).label
+    if roles:
+        return 'Hospital member'
+    if (HospitalInvitation.pending().filter(email__in=accounts).exists()
+            or PlatformAdministrator.objects.filter(active=True, google_subject__isnull=True, email__in=accounts).exists()):
+        return 'Invitation pending'
+    return None
+
+
+def can_manage_staff(member):
+    return member.role in (HospitalMembership.Role.OWNER, HospitalMembership.Role.MANAGER)
+
+
+def has_workspace_mfa(request):
+    return is_mfa_enabled(request.user) and any(
+        entry.get('method') == 'mfa' for entry in get_authentication_records(request, request.user))
+
+
+def clinical_membership(request, hospital_id):
+    member = workspace_membership(request, hospital_id)
+    if can_manage_staff(member) and not has_workspace_mfa(request):
+        raise PermissionDenied
+    return member
+
+
+def allowed_visits(member):
+    visits = Visit.objects.filter(patient__hospital_id=member.hospital_id)
+    if member.review_all:
+        return visits
+    if not member.can_treat:
+        return visits.none()
+    now = timezone.now()
+    shared = VisitReviewGrant.objects.filter(visit__patient_id=OuterRef('patient_id'),
+        visit__event_id=OuterRef('event_id'), visit__visit_number=OuterRef('visit_number'),
+        visit__treating_doctor_id=OuterRef('treating_doctor_id'), grantee=member,
+        revoked_at__isnull=True, expires_at__gt=now)
+    return visits.filter(Q(treating_doctor=member) | Exists(shared))
+
+
+def capture_assignments(member, now=None):
+    now = now or timezone.now()
+    assignments = HospitalAssignment.objects.filter(event__hospital_id=member.hospital_id,
+        event__archived=False, doctor__hospital_id=member.hospital_id, doctor__active=True,
+        doctor__user__is_active=True, doctor__can_treat=True, starts_at__lte=now, ends_at__gt=now,
+        revoked_at__isnull=True)
+    if member.can_treat:
+        return assignments.filter(doctor=member)
+    if member.role == HospitalMembership.Role.INTERN:
+        return assignments.filter(intern=member)
+    return assignments.none()

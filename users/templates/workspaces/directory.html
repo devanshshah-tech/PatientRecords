@@ -1,0 +1,28 @@
+{% extends 'workspaces/base.html' %}
+{% block title %}Hospital workspaces{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Hospital workspaces</h1>
+  {% if platform_admin %}<p><a class="button" href="{% url 'platform_hospitals' %}">Manage hospitals</a></p>{% endif %}
+  {% if platform_enrollment %}
+    <form method="post" action="{% url 'enroll_platform_admin' %}">{% csrf_token %}
+      <button>Activate platform administrator access</button>
+    </form>
+  {% endif %}
+  {% for member in memberships %}
+    <p><a href="{% url 'hospital_home' member.hospital_id %}">{{ member.hospital.name }}</a> &middot; {{ member.get_role_display }}</p>
+  {% empty %}<p>You have no active hospital memberships.</p>{% endfor %}
+</section>
+{% if invitations %}
+<section class="card">
+  <h2>Invitations</h2>
+  {% for invitation in invitations %}
+    <form method="post" action="{% url 'accept_hospital_invitation' invitation.pk %}">
+      {% csrf_token %}
+      <p>{{ invitation.hospital.name }} &middot; {{ invitation.get_role_display }}</p>
+      <button>Accept invitation</button>
+    </form>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

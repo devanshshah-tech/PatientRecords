@@ -1,4 +1,6 @@
 """Consistent account labels for the application and allauth notifications."""
+from django.conf import settings
+
 from .access import can_review, can_submit
 
 
@@ -13,4 +15,7 @@ def display_role(user):
 
 
 def user_display(user):
-    return f'{display_name(user)} ({display_role(user)})'
+    role = display_role(user)
+    if settings.HOSPITAL_WORKSPACES_ENABLED and role == 'Access inactive':
+        return display_name(user)
+    return f'{display_name(user)} ({role})'

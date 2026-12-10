@@ -5,8 +5,10 @@
 <section class="card">
   <p class="eyebrow">New visit</p><h1>Document the patient’s condition</h1>
   <p>Use the same UHID / Case No. at each visit. Photograph visible injuries or conditions only after obtaining consent.</p>
-  {% if not uploads_enabled %}<p class="notice">Camera preview is available for testing with objects only. Visits and photographs cannot be saved yet.</p>{% endif %}
-  <form id="patient-form" method="post" data-uploads-enabled="{{ uploads_enabled|yesno:'true,false' }}" action="{% url 'submit_patient_details' %}">
+  {% if not workspace_storage_ready %}
+    <p class="notice">Photo storage is unavailable. Ask the hospital owner to connect or reconnect Google Drive.</p>
+  {% elif not uploads_enabled %}<p class="notice">Camera preview is available for testing with objects only. Visits and photographs cannot be saved yet.</p>{% endif %}
+  <form id="patient-form" method="post" data-uploads-enabled="{{ uploads_enabled|yesno:'true,false' }}" action="{{ capture_url }}">
     {% csrf_token %}
     {{ form.as_p }}
     <fieldset><legend>Clinical photographs</legend>
@@ -21,7 +23,7 @@
       <div id="photo-previews" class="gallery"></div>
     </fieldset>
     <p id="submit-status" role="alert" aria-live="assertive" tabindex="-1"></p>
-    <div class="actions"><button id="submit-button"{% if not uploads_enabled %} disabled{% endif %}>Save patient visit</button><a href="{% url 'index' %}">Back</a></div>
+    <div class="actions"><button id="submit-button"{% if not uploads_enabled %} disabled{% endif %}>Save patient visit</button><a href="{{ home_url }}">Back</a></div>
   </form>
 </section>
 <script src="{% static 'users/camera.js' %}" defer></script>

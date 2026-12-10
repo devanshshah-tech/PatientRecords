@@ -1,5 +1,5 @@
 {% if return_search_form %}
-<form method="post" action="{% url 'doctor_search' %}">
+<form method="post" action="{{ search_url }}">
   {% csrf_token %}
   {% for field in return_search_form %}{{ field.as_hidden }}{% endfor %}
   <button class="secondary">Back to search results</button>

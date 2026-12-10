@@ -1,0 +1,8 @@
+{% if hospital %}
+  {% regroup day_group.list by visit.visit_number as encounters %}
+  {% for encounter in encounters %}
+    {% include 'comparison_visit.html' with group=encounter visit_day=day_group.grouper %}
+  {% endfor %}
+{% else %}
+  {% include 'comparison_visit.html' with group=day_group visit_day=day_group.grouper %}
+{% endif %}

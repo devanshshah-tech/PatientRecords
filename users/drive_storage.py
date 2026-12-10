@@ -44,6 +44,10 @@ def authorized_session(credentials_file):
         raise DriveStorageError('Storage credentials are unavailable; contact an administrator.', diagnostic_code='credentials_unavailable') from None
     if credentials.token_uri != 'https://oauth2.googleapis.com/token':
         raise DriveStorageError('Unexpected OAuth token endpoint.')
+    return drive_session(credentials)
+
+
+def drive_session(credentials):
     session = AuthorizedSession(credentials)
     # Retry read-only operations; writes have explicit IDs and cleanup instead.
     session.mount('https://', HTTPAdapter(max_retries=Retry(total=3, backoff_factor=.5,
@@ -56,6 +60,12 @@ class PrivateDriveStorage(Storage):
         self.credentials_file = credentials_file
         self.root_folder_id = self._id(root_folder_id)
         self.location_folder_ids = {name: self._id(value) for name, value in (location_folder_ids or {}).items() if value}
+
+    def session(self):
+        return authorized_session(self.credentials_file)
+
+    def storage_properties(self):
+        return {'clinical_records': 'v1'}
 
     @staticmethod
     def _id(value):
@@ -98,7 +108,8 @@ class PrivateDriveStorage(Storage):
     def _create(self, session, metadata, data=None):
         with self._request(session, 'GET', API + '/generateIds', params={'count': 1, 'space': 'drive'}) as response:
             file_id = self._id(response.json()['ids'][0])
-        metadata = {**metadata, 'id': file_id, 'appProperties': {'clinical_records': 'v1'}}
+        metadata = {**metadata, 'id': file_id, 'appProperties': {
+            **self.storage_properties(), **metadata.get('appProperties', {})}}
         try:
             if data is None:
                 response = self._request(session, 'POST', API, json=metadata, params={'fields': 'id'})
@@ -151,7 +162,7 @@ class PrivateDriveStorage(Storage):
         data = content.read(settings.MAX_IMAGE_BYTES + 1)
         if len(data) > settings.MAX_IMAGE_BYTES:
             raise DriveStorageError('Compressed photograph exceeds storage bounds.')
-        with authorized_session(self.credentials_file) as session:
+        with self.session() as session:
             parent = self.root_folder_id
             folders = parts[:-1]
             if located and self.location_folder_ids.get(parts[0]):
@@ -169,9 +180,10 @@ class PrivateDriveStorage(Storage):
 
     def _metadata(self, session, name):
         with self._request(session, 'GET', API + '/' + self._reference(name),
-                params={'fields': 'appProperties,mimeType,size,trashed'}) as response:
+                params={'fields': 'appProperties,mimeType,size,trashed,parents'}) as response:
             metadata = response.json()
-        if metadata.get('appProperties', {}).get('clinical_records') != 'v1' or metadata.get('trashed') or metadata.get('mimeType') != 'image/jpeg':
+        if (any(metadata.get('appProperties', {}).get(key) != value for key, value in self.storage_properties().items())
+                or metadata.get('trashed') or metadata.get('mimeType') != 'image/jpeg'):
             raise DriveStorageError('Invalid clinical photo reference.')
         return metadata
 
@@ -179,7 +191,7 @@ class PrivateDriveStorage(Storage):
         if mode != 'rb':
             raise DriveStorageError('Private photographs are read-only.')
         from django.conf import settings
-        with authorized_session(self.credentials_file) as session:
+        with self.session() as session:
             metadata = self._metadata(session, name)
             if int(metadata['size']) > settings.MAX_IMAGE_BYTES:
                 raise DriveStorageError('Stored photograph exceeds download bounds.')
@@ -193,7 +205,7 @@ class PrivateDriveStorage(Storage):
                 return File(output, name=name)
 
     def delete(self, name):
-        with authorized_session(self.credentials_file) as session:
+        with self.session() as session:
             self._metadata(session, name)
             with self._request(session, 'DELETE', API + '/' + self._reference(name)):
                 pass
