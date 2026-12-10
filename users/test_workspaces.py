@@ -262,7 +262,11 @@ class HospitalWorkspaceTests(TestCase):
         self.login(invited, mfa=True)
         home = reverse('hospital_home', args=[self.anand.pk])
         self.assertRedirects(self.client.post(accept), home)
-        self.assertContains(self.client.get(home), 'Hospital administrator')
+        dashboard = self.client.get(home)
+        self.assertContains(dashboard, 'Hospital administrator')
+        self.assertNotContains(dashboard, 'awaiting rollout')
+        drive_settings = reverse('hospital_drive_settings', args=[self.anand.pk])
+        self.assertContains(self.client.get(drive_settings), 'Workspace Drive: No workspace authorization recorded.')
         staff = reverse('hospital_staff', args=[self.anand.pk])
         self.assertContains(self.client.post(staff, {'email': 'synthetic-admin@example.test', 'role': 'owner'}),
                             'Select a valid choice.')
