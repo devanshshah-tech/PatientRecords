@@ -7,7 +7,7 @@ from allauth.account.internal.flows.login import record_authentication
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
 from allauth.mfa.totp.internal.auth import hotp_value, yield_hotp_counters_from_time
-from allauth.socialaccount.models import SocialAccount
+from allauth.socialaccount.models import SocialAccount, SocialLogin
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -19,6 +19,7 @@ from django.utils import timezone
 from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
 
+from .adapters import InvitedSocialAdapter
 from .models import (
     Hospital, HospitalAssignment, HospitalDriveAttempt, HospitalDriveConnection, HospitalEvent, HospitalInvitation,
     HospitalMembership, Patient, Photo, PlatformAdministrator, Visit,
@@ -89,14 +90,26 @@ class HospitalWorkspaceTests(TestCase):
 
     @override_settings(HOSPITAL_WORKSPACES_ENABLED=False)
     def test_platform_invitation_and_first_authenticator_with_workspaces_disabled(self):
-        operator = self.user('standalone-operator')
+        operator = get_user_model().objects.create_user('standalone-operator', email='synthetic-operator@gmail.com')
         invited = self.user('standalone-invited', mfa=True)
-        EmailAddress.objects.create(user=operator, email=operator.email, verified=True, primary=True)
         with patch.dict('os.environ', {'PLATFORM_SUPERADMIN_EMAILS': operator.email}):
             call_command('bootstrap_platform_admins', stdout=StringIO())
         administrators = reverse('platform_administrators')
         enroll = reverse('enroll_platform_admin')
         totp = reverse('mfa_activate_totp')
+
+        subject = 'subject-standalone-operator'
+        google_login = SocialLogin(
+            user=get_user_model()(email=operator.email),
+            account=SocialAccount(provider='google', uid=subject,
+                                  extra_data={'email': operator.email, 'email_verified': True}),
+            email_addresses=[EmailAddress(email=operator.email, verified=True)],
+        )
+        google_login.lookup()
+        self.assertEqual(google_login.user.pk, operator.pk)
+        self.assertFalse(SocialAccount.objects.filter(user=operator).exists())
+        InvitedSocialAdapter().pre_social_login(None, google_login)
+        self.assertTrue(SocialAccount.objects.filter(user=operator, provider='google', uid=subject).exists())
 
         self.login(invited, mfa=True)
         self.assertEqual(self.client.get(administrators).status_code, 403)
