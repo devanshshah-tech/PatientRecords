@@ -73,6 +73,11 @@ class ClinicalWorkflowTests(TestCase):
         self.assertContains(policy, 'Retention and deletion')
         self.assertContains(policy, 'Back to home')
         self.assertNotContains(policy, 'Synthetic patient')
+        google_login = self.client.get(reverse('google_login'))
+        self.assertContains(google_login, 'Continue with Google')
+        for page in (home, google_login, policy):
+            for hospital_brand in ('Anand Hospital', 'Tribhuvandas Foundation', 'Hospital_Logo.jpg'):
+                self.assertNotContains(page, hospital_brand)
         self.assertEqual(self.client.post(reverse('privacy_policy')).status_code, 405)
         health = self.client.get(reverse('health'))
         self.assertEqual(health.content, b'ok')

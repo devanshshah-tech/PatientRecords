@@ -253,8 +253,13 @@ def hospital_home(request, hospital_id):
         member = workspace_membership(request, hospital_id)
         hospital = member.hospital
     clinical = settings.HOSPITAL_WORKSPACES_ENABLED
+    doctor = member is not None and member.role == ROLES.DOCTOR
     return render(request, 'workspaces/home.html', {'hospital': hospital, 'member': member,
         'from_platform': bool(platform_hospital),
+        'treating_doctor': member is not None and member.can_treat,
+        'choose_hospital': doctor and active_memberships(request).exclude(hospital_id=hospital_id).exists(),
+        'hospital_invitations': doctor and HospitalInvitation.pending().filter(
+            email__in=verified_google_accounts(request)).exists(),
         'manage_staff': member is not None and can_manage_staff(member),
         'can_review_visits': clinical and (bool(platform_hospital) or can_review_hospital_visits(member)),
         'can_capture': clinical and member is not None and capture_assignments(member).exists()})

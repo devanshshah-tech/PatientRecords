@@ -1,6 +1,5 @@
 <div class="actions">
   <a href="{% url 'hospital_home' hospital.pk %}">{{ hospital.name }}</a>
-  <a href="{% url 'workspace_list' %}">Hospital workspaces</a>
 </div>
 {% if hospital.logo %}<div class="hospital-identity">
   <img src="{% url 'hospital_logo' hospital.pk %}" alt="{{ hospital.name }}">
