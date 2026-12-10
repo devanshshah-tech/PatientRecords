@@ -266,7 +266,7 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(dashboard, 'Hospital administrator')
         self.assertNotContains(dashboard, 'awaiting rollout')
         drive_settings = reverse('hospital_drive_settings', args=[self.anand.pk])
-        self.assertContains(self.client.get(drive_settings), 'Workspace Drive: No workspace authorization recorded.')
+        self.assertContains(self.client.get(drive_settings), 'No Google Drive connection is configured for this workspace.')
         staff = reverse('hospital_staff', args=[self.anand.pk])
         self.assertContains(self.client.post(staff, {'email': 'synthetic-admin@example.test', 'role': 'owner'}),
                             'Select a valid choice.')
@@ -298,6 +298,19 @@ class HospitalWorkspaceTests(TestCase):
         self.assertEqual(self.client.get(logo_url)['Content-Type'], 'image/jpeg')
         self.login(self.other_owner, mfa=True)
         self.assertEqual(self.client.get(logo_url).status_code, 404)
+
+    def test_anand_drive_status_uses_the_configured_workspace_id(self):
+        with override_settings(PHOTO_STORAGE='drive', ANAND_LEGACY_WORKSPACE_ID=str(self.anand.pk),
+                DRIVE_LOCATION_FOLDER_IDS={'AnandHospital': 'synthetic-folder'}):
+            self.login(self.owner, mfa=True)
+            anand_storage = self.client.get(reverse('hospital_drive_settings', args=[self.anand.pk]))
+            self.assertContains(anand_storage, 'configured for Anand’s original patient records')
+            self.assertNotContains(anand_storage, 'No Google Drive connection')
+            self.assertNotContains(anand_storage, 'Connect workspace Drive')
+            self.login(self.other_owner, mfa=True)
+            other_storage = self.client.get(reverse('hospital_drive_settings', args=[self.other.pk]))
+            self.assertNotContains(other_storage, 'original patient records')
+            self.assertContains(other_storage, 'No Google Drive connection is configured for this workspace.')
 
     def test_platform_dashboard_and_selected_hospital_read_only_access(self):
         operator = self.user('platform-reviewer', mfa=True)

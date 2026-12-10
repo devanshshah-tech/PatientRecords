@@ -3,17 +3,19 @@
 {% block content %}
 <section class="card">
   <h1>Photo storage</h1>
-  {% if connection %}
-    <p>Workspace Drive: {{ connection.get_state_display }} &middot; {{ connection.owner_email }}</p>
-  {% else %}
-    <p>Workspace Drive: No workspace authorization recorded.</p>
+  {% if existing_anand_storage %}
+    <p><strong>Existing Google Drive</strong> is configured for Anand’s original patient records.</p>
   {% endif %}
-  <p>The workspace connection is recorded after Google verifies the account and Patient Records verifies the private photo folder.</p>
+  {% if connection %}
+    <p><strong>Workspace Google Drive</strong> &middot; {{ connection.get_state_display }} &middot; {{ connection.owner_email }}</p>
+  {% endif %}
   {% if drive_configured %}
   <form method="post" action="{% url 'begin_drive_connection' hospital.pk %}">
     {% csrf_token %}
-    <button>{% if connection %}Reconnect Google Drive{% else %}Connect Google Drive{% endif %}</button>
+    <button>{% if connection %}Reconnect workspace Drive{% else %}Connect workspace Drive{% endif %}</button>
   </form>
-  {% else %}<p>Google Drive setup is unavailable until the platform operator configures the integration.</p>{% endif %}
+  {% elif not connection and not existing_anand_storage %}
+    <p>No Google Drive connection is configured for this workspace.</p>
+  {% endif %}
 </section>
 {% endblock %}
