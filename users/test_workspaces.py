@@ -200,6 +200,11 @@ class HospitalWorkspaceTests(TestCase):
         self.assertRedirects(self.client.post(revoke), administrators)
         self.assertEqual(removed_client.get(administrators).status_code, 403)
         self.assertEqual(removed_client.get(reverse('doctor_search')).status_code, 200)
+        overview = self.client.get(administrators)
+        self.assertContains(overview, f'<p>{removed.email} &middot; Access revoked</p>', html=True)
+        self.assertNotContains(overview, revoke)
+        duplicate = self.client.post(administrators, {'email': removed.email})
+        self.assertContains(duplicate, 'Platform administrator access for this account was revoked.')
         self.assertFalse(PlatformAdministrator.objects.get(pk=removed_role.pk).active)
         self.assertTrue(AuditEvent.objects.filter(
             actor=operator, action='platform_admin_revoked', object_id=str(removed_role.pk)).exists())

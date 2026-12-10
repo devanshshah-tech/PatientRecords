@@ -118,10 +118,11 @@ def platform_administrators(request):
     form = PlatformInvitationForm(request.POST if request.method == 'POST' else None)
     if form.is_valid():
         with transaction.atomic():
-            entry, created = PlatformAdministrator.objects.select_for_update().get_or_create(
+            entry, _ = PlatformAdministrator.objects.select_for_update().get_or_create(
                 email=form.cleaned_data['email'])
-            if not created and entry.google_subject is not None:
-                form.add_error('email', 'This account already has a platform administrator record.')
+            if entry.google_subject is not None:
+                form.add_error('email', 'This account already has active platform administrator access.'
+                               if entry.active else 'Platform administrator access for this account was revoked.')
             else:
                 if not entry.active:
                     entry.active = True
@@ -130,7 +131,7 @@ def platform_administrators(request):
                 messages.success(request, 'Invitation saved. Ask the recipient to sign in with the invited Google account.')
                 return redirect('platform_administrators')
     return render(request, 'workspaces/platform_administrators.html', {
-        'form': form, 'administrators': PlatformAdministrator.objects.filter(active=True).order_by('email'),
+        'form': form, 'administrators': PlatformAdministrator.objects.order_by('-active', 'email'),
         'acting_id': acting_id,
     })
 
