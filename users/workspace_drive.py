@@ -23,8 +23,10 @@ DRIVE_ACTIVATION_SCOPE = SCOPES[0]
 def configured():
     try:
         callback = urlsplit(settings.HOSPITAL_DRIVE_REDIRECT_URI)
+        local_pilot = (settings.DEBUG and settings.HOSPITAL_DRIVE_ALLOW_LOCAL_HTTP
+                       and callback.scheme == 'http' and callback.hostname in ('localhost', '127.0.0.1'))
         if not (settings.HOSPITAL_DRIVE_CLIENT_ID and settings.HOSPITAL_DRIVE_CLIENT_SECRET
-                and callback.scheme == 'https' and callback.hostname and not callback.username
+                and (callback.scheme == 'https' or local_pilot) and callback.hostname and not callback.username
                 and not callback.password and not callback.query and not callback.fragment
                 and callback.path == reverse('hospital_drive_callback')):
             return False

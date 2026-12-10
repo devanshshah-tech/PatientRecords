@@ -135,6 +135,8 @@ For interns, the case lookup supports submission to an authorized assignment. It
 
 The current connection flow supports the original owner reconnecting the same Google account. Automated migration to a replacement storage account, cross-hospital sharing, and importing current clinical data are separate rollout decisions.
 
+For a localhost-only synthetic pilot, Django debug mode and an explicit `HOSPITAL_DRIVE_ALLOW_LOCAL_HTTP=true` setting allow a loopback callback. Bind the pilot only to loopback, disable loading live environment files, use a separate SQLite database and keys, and suppress callback query logging. An isolated local pilot can use a dedicated test OAuth client for both test callbacks. Production uses a dedicated storage client, separate from the sign-in client. Use a separate Google test account before exercising grant revocation. [Google loopback redirect guidance](https://developers.google.com/identity/protocols/oauth2/web-server#creatingcred)
+
 ## Decisions to confirm before implementation
 
 | Decision | Proposed starting policy |

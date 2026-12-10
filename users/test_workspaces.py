@@ -21,7 +21,7 @@ from .models import (
     Hospital, HospitalAssignment, HospitalDriveAttempt, HospitalDriveConnection, HospitalEvent, HospitalInvitation,
     HospitalMembership, Patient, Photo, PlatformAdministrator, Visit,
 )
-from .workspace_drive import SCOPES, RevokedHospitalDriveGrant, credentials_for, encrypt_credentials
+from .workspace_drive import SCOPES, RevokedHospitalDriveGrant, configured, credentials_for, encrypt_credentials
 from .tests import submission, synthetic_photo
 
 
@@ -228,6 +228,20 @@ class HospitalWorkspaceTests(TestCase):
             self.assertEqual(drive.version, 2)
             self.assertEqual(drive.root_id, 'synthetic_root')
             self.assertEqual(credentials_for(drive).refresh_token, 'new-refresh')
+
+    def test_http_oauth_callback_is_only_allowed_for_an_opted_in_local_pilot(self):
+        path = reverse('hospital_drive_callback')
+        with override_settings(DEBUG=True, HOSPITAL_DRIVE_ALLOW_LOCAL_HTTP=True,
+                HOSPITAL_DRIVE_CLIENT_ID='synthetic', HOSPITAL_DRIVE_CLIENT_SECRET='synthetic',
+                HOSPITAL_DRIVE_KEYS=[Fernet.generate_key().decode()],
+                HOSPITAL_DRIVE_REDIRECT_URI=f'http://localhost:8765{path}'):
+            self.assertTrue(configured())
+            with override_settings(DEBUG=False):
+                self.assertFalse(configured())
+            with override_settings(HOSPITAL_DRIVE_ALLOW_LOCAL_HTTP=False):
+                self.assertFalse(configured())
+            with override_settings(HOSPITAL_DRIVE_REDIRECT_URI=f'http://localhost.example.test:8765{path}'):
+                self.assertFalse(configured())
 
     def test_stale_revocation_cannot_overwrite_a_new_drive_connection(self):
         original = Credentials('synthetic-access', refresh_token='synthetic-refresh', scopes=SCOPES)

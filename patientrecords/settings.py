@@ -30,6 +30,7 @@ HOSPITAL_DRIVE_CLIENT_ID = os.getenv('HOSPITAL_DRIVE_CLIENT_ID', '')
 HOSPITAL_DRIVE_CLIENT_SECRET = os.getenv('HOSPITAL_DRIVE_CLIENT_SECRET', '')
 HOSPITAL_DRIVE_REDIRECT_URI = os.getenv('HOSPITAL_DRIVE_REDIRECT_URI', '')
 HOSPITAL_DRIVE_KEYS = [key.strip() for key in os.getenv('HOSPITAL_DRIVE_KEYS', '').split(',') if key.strip()]
+HOSPITAL_DRIVE_ALLOW_LOCAL_HTTP = os.getenv('HOSPITAL_DRIVE_ALLOW_LOCAL_HTTP', 'false').lower() == 'true'
 INSTALLED_APPS = [
     'django.contrib.admin', 'django.contrib.auth', 'django.contrib.contenttypes',
     'django.contrib.sessions', 'django.contrib.messages', 'django.contrib.staticfiles',
