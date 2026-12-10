@@ -1,4 +1,5 @@
 from allauth.account.adapter import DefaultAccountAdapter
+from allauth.mfa.utils import is_mfa_enabled
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.core.exceptions import ImmediateHttpResponse
 from django.shortcuts import redirect
@@ -11,7 +12,7 @@ from django.conf import settings
 from django.utils.crypto import salted_hmac
 import base64
 from .access import active_grant, can_review
-from .workspace_access import authoritative_google_email, workspace_signin_allowed
+from .workspace_access import authoritative_google_email, recent_platform_google_signin, workspace_signin_allowed
 
 
 class ClosedAccountAdapter(DefaultAccountAdapter):
@@ -20,6 +21,14 @@ class ClosedAccountAdapter(DefaultAccountAdapter):
 
     def authenticate(self, request, **credentials):
         return None
+
+    def is_reauthentication_required(self, *, app, **kwargs):
+        request = self.request
+        if (app == 'allauth.mfa' and request and request.user.is_authenticated
+                and request.resolver_match and request.resolver_match.url_name == 'mfa_activate_totp'
+                and not is_mfa_enabled(request.user) and recent_platform_google_signin(request)):
+            return False
+        return super().is_reauthentication_required(app=app, **kwargs)
 
 
 class EncryptedMFAAdapter(DefaultMFAAdapter):

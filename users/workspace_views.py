@@ -2,6 +2,7 @@ from functools import wraps
 
 from allauth.mfa.utils import is_mfa_enabled
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -10,14 +11,17 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from .models import AuditEvent, Hospital, HospitalAssignment, HospitalInvitation, HospitalMembership, Visit, VisitReviewGrant
+from .models import (
+    AuditEvent, Hospital, HospitalAssignment, HospitalInvitation, HospitalMembership,
+    PlatformAdministrator, Visit, VisitReviewGrant,
+)
 from .workspace_access import (
     active_memberships, can_manage_staff, capture_assignments, clinical_membership, has_workspace_mfa, is_platform_admin,
-    pending_platform_admin, verified_google_accounts, workspace_membership,
+    pending_platform_admin, recent_platform_google_signin, verified_google_accounts, workspace_membership,
 )
 from .workspace_forms import (
     AssignmentForm, CreateHospitalForm, EventForm, HospitalSettingsForm, InvitationForm, MembershipForm,
-    OwnerInvitationForm, SiteForm, VisitShareForm,
+    OwnerInvitationForm, PlatformInvitationForm, SiteForm, VisitShareForm,
 )
 from .workspace_models import invitation_expiry
 
@@ -79,18 +83,67 @@ def workspace_list(request):
     })
 
 
-@workspace_enabled
-@require_POST
+@login_required
+@require_http_methods(['GET', 'POST'])
 def enroll_platform_admin(request):
-    if response := mfa_required(request):
-        return response
+    if not pending_platform_admin(request).exists():
+        raise Http404
+    mfa_verified = has_workspace_mfa(request)
+    if request.method == 'GET' or not mfa_verified:
+        return render(request, 'workspaces/platform_enrollment.html', {
+            'authenticator_active': is_mfa_enabled(request.user),
+            'mfa_verified': mfa_verified,
+            'recent_google_signin': recent_platform_google_signin(request),
+        }, status=403 if request.method == 'POST' else 200)
     accounts = verified_google_accounts(request)
     with transaction.atomic():
         entry = get_object_or_404(pending_platform_admin(request).select_for_update())
         entry.google_subject = accounts[entry.email]
         entry.save(update_fields=['google_subject'])
         audit(request, 'platform_admin_enrolled', object_id=entry.pk)
-    return redirect('platform_hospitals')
+    return redirect('platform_administrators')
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def platform_administrators(request):
+    if not is_platform_admin(request):
+        raise PermissionDenied
+    if response := mfa_required(request):
+        return response
+    form = PlatformInvitationForm(request.POST if request.method == 'POST' else None)
+    if form.is_valid():
+        with transaction.atomic():
+            entry, created = PlatformAdministrator.objects.select_for_update().get_or_create(
+                email=form.cleaned_data['email'])
+            if not created and entry.google_subject is not None:
+                form.add_error('email', 'This account already has a platform administrator record.')
+            else:
+                if not entry.active:
+                    entry.active = True
+                    entry.save(update_fields=['active'])
+                audit(request, 'platform_admin_invited', object_id=entry.pk)
+                messages.success(request, 'Invitation saved. Ask the recipient to sign in with the invited Google account.')
+                return redirect('platform_administrators')
+    return render(request, 'workspaces/platform_administrators.html', {
+        'form': form, 'administrators': PlatformAdministrator.objects.filter(active=True).order_by('email'),
+    })
+
+
+@login_required
+@require_POST
+def revoke_platform_invitation(request, invitation_id):
+    if not is_platform_admin(request):
+        raise PermissionDenied
+    if response := mfa_required(request):
+        return response
+    with transaction.atomic():
+        entry = get_object_or_404(PlatformAdministrator.objects.select_for_update(),
+                                  pk=invitation_id, active=True, google_subject__isnull=True)
+        entry.active = False
+        entry.save(update_fields=['active'])
+        audit(request, 'platform_admin_invitation_revoked', object_id=entry.pk)
+    return redirect('platform_administrators')
 
 
 @workspace_enabled

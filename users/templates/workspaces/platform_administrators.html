@@ -1,0 +1,24 @@
+{% extends 'workspaces/base.html' %}
+{% block title %}Platform administrators{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Platform administrators</h1>
+  <p>Invite someone who should manage hospital onboarding across the platform.</p>
+  <form method="post">{% csrf_token %}{{ form.as_p }}<button>Invite platform administrator</button></form>
+  <div class="actions">
+    {% if workspaces_enabled %}<a class="button secondary" href="{% url 'platform_hospitals' %}">Manage hospitals</a>{% endif %}
+    <a class="button secondary" href="{% url 'index' %}">Back to home</a>
+  </div>
+</section>
+<section class="card">
+  <h2>Administrators and invitations</h2>
+  {% for entry in administrators %}
+    <p>{{ entry.email }} &middot; {% if entry.google_subject %}Active{% else %}Invitation pending{% endif %}</p>
+    {% if not entry.google_subject %}
+    <form method="post" action="{% url 'revoke_platform_invitation' entry.pk %}">
+      {% csrf_token %}<button class="secondary">Revoke invitation</button>
+    </form>
+    {% endif %}
+  {% endfor %}
+</section>
+{% endblock %}

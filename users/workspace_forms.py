@@ -21,6 +21,13 @@ class OwnerInvitationForm(forms.Form):
     owner_email = forms.EmailField(label='Owner’s Google email')
 
 
+class PlatformInvitationForm(forms.Form):
+    email = forms.EmailField(label='Administrator’s Google email')
+
+    def clean_email(self):
+        return self.cleaned_data['email'].strip().lower()
+
+
 class InvitationForm(forms.Form):
     email = forms.EmailField(label='Google email')
     role = forms.ChoiceField(choices=HospitalMembership.Role.choices)
