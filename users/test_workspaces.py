@@ -1,12 +1,12 @@
 from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from allauth.account.internal.flows.login import record_authentication
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
-from allauth.mfa.totp.internal.auth import hotp_value, yield_hotp_counters_from_time
+from allauth.mfa.totp.internal.auth import format_hotp_value, hotp_value, yield_hotp_counters_from_time
 from allauth.socialaccount.models import SocialAccount, SocialLogin
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
@@ -97,6 +97,8 @@ class HospitalWorkspaceTests(TestCase):
         administrators = reverse('platform_administrators')
         enroll = reverse('enroll_platform_admin')
         totp = reverse('mfa_activate_totp')
+        recovery = reverse('mfa_view_recovery_codes')
+        reauthenticate = reverse('mfa_reauthenticate')
 
         subject = 'subject-standalone-operator'
         google_login = SocialLogin(
@@ -120,15 +122,35 @@ class HospitalWorkspaceTests(TestCase):
         self.assertEqual(self.client.get(totp).status_code, 200)
         with override_settings(ACCOUNT_REAUTHENTICATION_TIMEOUT=0):
             self.assertNotContains(self.client.get(enroll), 'Set up authenticator')
-            self.assertEqual(self.client.get(totp).status_code, 302)
+            self.assertEqual(self.client.get(totp).status_code, 403)
         self.assertEqual(self.client.post(enroll).status_code, 403)
 
         secret = self.client.get(totp).context['form'].secret
-        code = hotp_value(secret, next(yield_hotp_counters_from_time()))
-        self.assertEqual(self.client.post(totp, {'code': code}).status_code, 302)
+        counter = next(yield_hotp_counters_from_time())
+        code = format_hotp_value(hotp_value(secret, counter))
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertRedirects(self.client.post(totp, {'code': code}), recovery, fetch_redirect_response=False)
         self.assertTrue(Authenticator.objects.filter(user=operator, type=Authenticator.Type.TOTP).exists())
         self.assertEqual(self.client.post(enroll).status_code, 403)
-        self.login(operator, mfa=True)
+        self.assertContains(self.client.get(enroll), 'Verify with authenticator')
+
+        challenge = f'{reauthenticate}?{urlencode({"next": recovery})}'
+        self.assertRedirects(self.client.get(recovery), challenge)
+        prompt = self.client.get(challenge)
+        self.assertContains(prompt, 'Enter a code from your authenticator app to view your recovery codes.')
+        self.assertNotContains(prompt, 'A new set of recovery codes has been generated')
+        self.assertNotContains(prompt, 'Unused recovery codes')
+        self.assertEqual(self.client.post(reverse('account_request_reauthentication_code')).status_code, 403)
+        verification_code = format_hotp_value(hotp_value(secret, next(yield_hotp_counters_from_time())))
+        self.assertRedirects(self.client.post(reauthenticate, {'code': verification_code, 'next': recovery}),
+                             recovery, fetch_redirect_response=False)
+        recovered = self.client.get(recovery)
+        self.assertContains(recovered, 'This is the only time this set will be shown.')
+        self.assertContains(recovered, 'Unused recovery codes')
+        self.assertContains(recovered, '<a class="button secondary" href="/">Back to home</a>', html=True)
+        self.assertTrue(recovered.context['can_view_codes'])
+        self.assertIn('no-store', recovered.headers['Cache-Control'])
+        self.assertNotContains(self.client.get(recovery), 'Unused recovery codes')
         self.assertRedirects(self.client.post(enroll), administrators)
         self.assertContains(self.client.get(reverse('index')), 'Platform administrator')
         self.assertEqual(self.client.get(reverse('platform_hospitals')).status_code, 404)

@@ -94,6 +94,7 @@ LOGOUT_REDIRECT_URL = '/'
 LOGIN_URL = '/accounts/google/login/'
 # Google verification is enforced by the adapter and on every clinical request.
 ACCOUNT_EMAIL_VERIFICATION = 'none'
+ACCOUNT_REAUTHENTICATION_METHODS = ('mfa',)
 ACCOUNT_ADAPTER = 'users.adapters.ClosedAccountAdapter'
 ACCOUNT_USER_DISPLAY = 'users.identity.user_display'
 SOCIALACCOUNT_ADAPTER = 'users.adapters.InvitedSocialAdapter'
