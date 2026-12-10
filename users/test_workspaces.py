@@ -4,7 +4,9 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from allauth.account.internal.flows.login import record_authentication
+from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
+from allauth.mfa.totp.internal.auth import hotp_value, yield_hotp_counters_from_time
 from allauth.socialaccount.models import SocialAccount
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
@@ -84,6 +86,55 @@ class HospitalWorkspaceTests(TestCase):
         self.assertTrue(HospitalInvitation.pending().filter(hospital=hospital, email=self.other_owner.email).exists())
         self.assertEqual(self.client.get(reverse('hospital_home', args=[hospital.pk])).status_code, 404)
         self.assertEqual(self.client.get('/accounts/password/reset/').status_code, 404)
+
+    @override_settings(HOSPITAL_WORKSPACES_ENABLED=False)
+    def test_platform_invitation_and_first_authenticator_with_workspaces_disabled(self):
+        operator = self.user('standalone-operator')
+        invited = self.user('standalone-invited', mfa=True)
+        EmailAddress.objects.create(user=operator, email=operator.email, verified=True, primary=True)
+        with patch.dict('os.environ', {'PLATFORM_SUPERADMIN_EMAILS': operator.email}):
+            call_command('bootstrap_platform_admins', stdout=StringIO())
+        administrators = reverse('platform_administrators')
+        enroll = reverse('enroll_platform_admin')
+        totp = reverse('mfa_activate_totp')
+
+        self.login(invited, mfa=True)
+        self.assertEqual(self.client.get(administrators).status_code, 403)
+        self.assertEqual(self.client.get(enroll).status_code, 404)
+        self.login(operator)
+        self.assertContains(self.client.get(reverse('index')), 'Activate platform administrator access')
+        self.assertContains(self.client.get(enroll), 'Set up authenticator')
+        self.assertEqual(self.client.get(totp).status_code, 200)
+        with override_settings(ACCOUNT_REAUTHENTICATION_TIMEOUT=0):
+            self.assertNotContains(self.client.get(enroll), 'Set up authenticator')
+            self.assertEqual(self.client.get(totp).status_code, 302)
+        self.assertEqual(self.client.post(enroll).status_code, 403)
+
+        secret = self.client.get(totp).context['form'].secret
+        code = hotp_value(secret, next(yield_hotp_counters_from_time()))
+        self.assertEqual(self.client.post(totp, {'code': code}).status_code, 302)
+        self.assertTrue(Authenticator.objects.filter(user=operator, type=Authenticator.Type.TOTP).exists())
+        self.assertEqual(self.client.post(enroll).status_code, 403)
+        self.login(operator, mfa=True)
+        self.assertRedirects(self.client.post(enroll), administrators)
+        self.assertContains(self.client.get(reverse('index')), 'Platform administrator')
+        self.assertEqual(self.client.get(reverse('platform_hospitals')).status_code, 404)
+        self.assertEqual(self.client.get(reverse('doctor_search')).status_code, 403)
+
+        self.assertRedirects(self.client.post(administrators, {'email': invited.email.upper()}), administrators)
+        pending = PlatformAdministrator.objects.get(email=invited.email)
+        self.assertIsNone(pending.google_subject)
+        revoke = reverse('revoke_platform_invitation', args=[pending.pk])
+        self.assertRedirects(self.client.post(revoke), administrators)
+        pending.refresh_from_db()
+        self.assertFalse(pending.active)
+        self.assertRedirects(self.client.post(administrators, {'email': invited.email}), administrators)
+        self.login(invited, mfa=True)
+        self.assertRedirects(self.client.post(enroll), administrators)
+        self.assertEqual(self.client.post(revoke).status_code, 404)
+        self.client.logout()
+        self.login(invited)
+        self.assertEqual(self.client.get(administrators).status_code, 403)
 
     def test_invitation_can_only_be_accepted_once_by_invited_identity(self):
         invited = self.user('invited')

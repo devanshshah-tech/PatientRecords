@@ -16,12 +16,14 @@
   {% else %}
     <p>Signed in as <strong>{{ display_name }}</strong> <span class="role-badge">({{ display_role }})</span>.</p>
     <div class="actions">
+      {% if platform_status == 'pending' %}<a class="button" href="{% url 'enroll_platform_admin' %}">Activate platform administrator access</a>{% endif %}
+      {% if platform_status == 'active' %}<a class="button" href="{% url 'platform_administrators' %}">Platform administrators</a>{% endif %}
       {% if workspaces_enabled %}<a class="button" href="{% url 'workspace_list' %}">Hospital workspaces</a>{% endif %}
       {% if can_submit %}<a class="button" href="{% url 'submit_patient_details' %}">New patient visit</a>{% endif %}
       {% if can_review %}<a class="button secondary" href="{% url 'recent_visits' %}">Recent visits</a><a class="button" href="{% url 'doctor_search' %}">Find records and compare photos</a>{% endif %}
       {% if user.is_staff %}<a class="button secondary" href="{% url 'admin:index' %}">Manage access</a>{% endif %}
     </div>
-    {% if not can_submit and not can_review and not workspaces_enabled %}<p class="notice">Your access is not active. Ask your administrator to check your invitation or expiry date.</p>{% endif %}
+    {% if not can_submit and not can_review and not workspaces_enabled and not platform_status %}<p class="notice">Your access is not active. Ask your administrator to check your invitation or expiry date.</p>{% endif %}
     <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="secondary">Sign out</button></form>
   {% endif %}
 </section>

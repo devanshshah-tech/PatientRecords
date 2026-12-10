@@ -14,8 +14,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         emails = {email.strip().lower() for email in
                   os.getenv('PLATFORM_SUPERADMIN_EMAILS', '').split(',') if email.strip()}
-        if len(emails) != 2:
-            raise CommandError('Configure the two initial addresses in PLATFORM_SUPERADMIN_EMAILS.')
+        if not 1 <= len(emails) <= 2:
+            raise CommandError('Configure one or two initial addresses in PLATFORM_SUPERADMIN_EMAILS.')
         try:
             for email in emails:
                 validate_email(email)
@@ -23,5 +23,7 @@ class Command(BaseCommand):
             raise CommandError('Invalid platform administrator email configuration.') from None
         with transaction.atomic():
             for email in sorted(emails):
-                PlatformAdministrator.objects.get_or_create(email=email)
+                entry, _ = PlatformAdministrator.objects.get_or_create(email=email)
+                if not entry.active:
+                    raise CommandError('An existing platform enrollment is disabled. Review it before provisioning.')
         self.stdout.write(self.style.SUCCESS('Initial platform administrator enrollments are registered.'))

@@ -1,3 +1,4 @@
+from allauth.account import app_settings as account_settings
 from allauth.account.authentication import get_authentication_records
 from allauth.mfa.utils import is_mfa_enabled
 from allauth.socialaccount.models import SocialAccount
@@ -33,8 +34,6 @@ def verified_google_accounts(request):
 
 
 def workspace_signin_allowed(sociallogin, verified):
-    if not settings.HOSPITAL_WORKSPACES_ENABLED:
-        return False
     profile = sociallogin.account.extra_data or {}
     emails = [email.lower() for email in verified if authoritative_google_email(profile, email)]
     if not emails:
@@ -43,6 +42,8 @@ def workspace_signin_allowed(sociallogin, verified):
     if PlatformAdministrator.objects.filter(active=True).filter(
             Q(google_subject=subject) | Q(google_subject__isnull=True, email__in=emails)).exists():
         return True
+    if not settings.HOSPITAL_WORKSPACES_ENABLED:
+        return False
     if HospitalInvitation.pending().filter(email__in=emails).exists():
         return True
     # Memberships belong to an established account, not a matching email string.
@@ -77,10 +78,31 @@ def pending_platform_admin(request):
 
 
 def is_platform_admin(request):
-    if not settings.HOSPITAL_WORKSPACES_ENABLED:
-        return False
     return PlatformAdministrator.objects.filter(
         active=True, google_subject__in=verified_google_accounts(request).values()).exists()
+
+
+def platform_status(request):
+    accounts = verified_google_accounts(request)
+    if not accounts:
+        return None
+    entries = list(PlatformAdministrator.objects.filter(active=True).filter(
+        Q(google_subject__in=accounts.values()) | Q(google_subject__isnull=True, email__in=accounts)
+    ).values_list('google_subject', flat=True))
+    if any(entries):
+        return 'active'
+    return 'pending' if entries else None
+
+
+def recent_platform_google_signin(request):
+    if not pending_platform_admin(request).exists():
+        return False
+    now = timezone.now().timestamp()
+    subjects = verified_google_accounts(request).values()
+    return any(entry.get('method') == 'socialaccount' and entry.get('provider') == 'google'
+        and entry.get('uid') in subjects and isinstance(entry.get('at'), (float, int))
+        and 0 <= now - entry['at'] < account_settings.REAUTHENTICATION_TIMEOUT
+        for entry in get_authentication_records(request, request.user))
 
 
 def workspace_display_role(request):
@@ -89,16 +111,13 @@ def workspace_display_role(request):
     accounts = verified_google_accounts(request)
     if not accounts:
         return None
-    if PlatformAdministrator.objects.filter(active=True, google_subject__in=accounts.values()).exists():
-        return 'Platform administrator'
     roles = list(HospitalMembership.objects.filter(user=request.user, google_subject__in=accounts.values(),
         active=True, hospital__active=True).values_list('role', flat=True).distinct()[:2])
     if len(roles) == 1:
         return HospitalMembership.Role(roles[0]).label
     if roles:
         return 'Hospital member'
-    if (HospitalInvitation.pending().filter(email__in=accounts).exists()
-            or PlatformAdministrator.objects.filter(active=True, google_subject__isnull=True, email__in=accounts).exists()):
+    if HospitalInvitation.pending().filter(email__in=accounts).exists():
         return 'Invitation pending'
     return None
 

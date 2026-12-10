@@ -3,11 +3,12 @@
 {% block content %}
 <section class="card">
   <h1>Hospital workspaces</h1>
-  {% if platform_admin %}<p><a class="button" href="{% url 'platform_hospitals' %}">Manage hospitals</a></p>{% endif %}
+  {% if platform_admin %}<div class="actions">
+    <a class="button" href="{% url 'platform_hospitals' %}">Manage hospitals</a>
+    <a class="button secondary" href="{% url 'platform_administrators' %}">Platform administrators</a>
+  </div>{% endif %}
   {% if platform_enrollment %}
-    <form method="post" action="{% url 'enroll_platform_admin' %}">{% csrf_token %}
-      <button>Activate platform administrator access</button>
-    </form>
+    <p><a class="button" href="{% url 'enroll_platform_admin' %}">Activate platform administrator access</a></p>
   {% endif %}
   {% for member in memberships %}
     <p><a href="{% url 'hospital_home' member.hospital_id %}">{{ member.hospital.name }}</a> &middot; {{ member.get_role_display }}</p>
