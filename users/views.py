@@ -22,7 +22,10 @@ from .forms import (
 from .case_numbers import ANAND
 from .models import Patient, Photo, AuditEvent, Visit, HospitalDriveConnection
 from .services import compress_photos, open_photo, photo_thumbnail, save_submission
-from .workspace_access import allowed_visits, capture_assignments, clinical_membership, platform_status, workspace_display_role
+from .workspace_access import (
+    allowed_visits, can_review_hospital_visits, capture_assignments, clinical_membership, platform_status,
+    workspace_display_role,
+)
 from .workspace_forms import HospitalCaptureForm
 from .identity import display_name, display_role
 from .drive_storage import DriveStorageError
@@ -68,13 +71,16 @@ def index(request):
     submit, review = can_submit(request.user), can_review(request.user)
     role = ''
     platform = None
+    workspace_role = None
     if request.user.is_authenticated:
         platform = platform_status(request)
+        workspace_role = workspace_display_role(request)
         if platform:
             role = 'Platform administrator' if platform == 'active' else 'Platform invitation pending'
         else:
-            role = workspace_display_role(request) or display_role(request.user)
+            role = workspace_role or display_role(request.user)
     return render(request, 'index.html', {'can_submit': submit, 'can_review': review, 'platform_status': platform,
+        'workspace_role': workspace_role,
         'display_name': display_name(request.user) if request.user.is_authenticated else '',
         'display_role': role})
 
@@ -85,7 +91,7 @@ def review_scope(request, hospital_id):
             raise PermissionDenied
         return None, Visit.objects.filter(patient__hospital__isnull=True)
     member = clinical_membership(request, hospital_id)
-    if not (member.can_treat or member.review_all):
+    if not can_review_hospital_visits(member):
         raise PermissionDenied
     return member.hospital, allowed_visits(member)
 
@@ -251,7 +257,7 @@ def submission_success(request, submission_id, hospital_id=None):
             doctor_id=visit.treating_doctor_id).exists():
         raise PermissionDenied
     return render(request, 'submission_success.html', {'visit': visit,
-        'photo_count': visit.photos.count(), 'can_review': (member.can_treat or member.review_all)
+        'photo_count': visit.photos.count(), 'can_review': can_review_hospital_visits(member)
         if member else can_review(request.user), **clinical_navigation(member.hospital if member else None)})
 
 

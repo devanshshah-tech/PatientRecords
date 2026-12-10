@@ -8,7 +8,7 @@
   {% else %}
     <p>Connect a Google account controlled by this hospital to use its My Drive for original photos.</p>
   {% endif %}
-  <p>Google sign-in and photo storage are separate. The hospital owner who connects this account can reconnect it later.</p>
+  <p>Connect your hospital’s Google Drive to store photographs for this workspace. The administrator who connects it can reconnect the same account later.</p>
   {% if drive_configured %}
   <form method="post" action="{% url 'begin_drive_connection' hospital.pk %}">
     {% csrf_token %}

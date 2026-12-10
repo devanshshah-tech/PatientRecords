@@ -6,9 +6,12 @@
   {% if authenticator_active %}
     <p>Your authenticator is active. Sign out and sign in again with a verification code.</p>
     <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button>Sign out</button></form>
-  {% else %}
+  {% elif can_setup_authenticator %}
     <p>Set up an authenticator and sign in again with a verification code.</p>
-    <a class="button" href="{% url 'mfa_index' %}">Two-factor authentication settings</a>
+    <a class="button" href="{% url 'mfa_activate_totp' %}">Set up authenticator</a>
+  {% else %}
+    <p>Sign in again with your invited Google account to set up your authenticator.</p>
+    <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button>Sign out</button></form>
   {% endif %}
   <a class="button secondary" href="{% url 'index' %}">Back to home</a>
 </section>

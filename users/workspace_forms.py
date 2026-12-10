@@ -10,7 +10,7 @@ from .workspace_access import capture_assignments
 
 
 class CreateHospitalForm(forms.ModelForm):
-    owner_email = forms.EmailField(label='First owner’s Google email')
+    owner_email = forms.EmailField(label='First hospital administrator’s Google email')
 
     class Meta:
         model = Hospital
@@ -18,7 +18,7 @@ class CreateHospitalForm(forms.ModelForm):
 
 
 class OwnerInvitationForm(forms.Form):
-    owner_email = forms.EmailField(label='Owner’s Google email')
+    owner_email = forms.EmailField(label='Hospital administrator’s Google email')
 
 
 class PlatformInvitationForm(forms.Form):
@@ -30,25 +30,29 @@ class PlatformInvitationForm(forms.Form):
 
 class InvitationForm(forms.Form):
     email = forms.EmailField(label='Google email')
-    role = forms.ChoiceField(choices=HospitalMembership.Role.choices)
-
-    def __init__(self, *args, is_owner, **kwargs):
-        super().__init__(*args, **kwargs)
-        if not is_owner:
-            self.fields['role'].choices = [
-                (role, role.label) for role in (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.INTERN)]
+    role = forms.ChoiceField(choices=[
+        (role, role.label) for role in (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.INTERN)])
 
 
 class MembershipForm(forms.ModelForm):
     class Meta:
         model = HospitalMembership
-        fields = ('active', 'role', 'can_treat', 'review_all')
-        labels = {'can_treat': 'Treat patients', 'review_all': 'Review all hospital visits'}
+        fields = ('active', 'role', 'clinical_name', 'can_treat', 'review_all')
+        labels = {'clinical_name': 'Name in the treating doctor dropdown',
+                  'can_treat': 'Treat patients', 'review_all': 'Review all hospital visits'}
 
     def __init__(self, *args, is_owner, **kwargs):
         super().__init__(*args, **kwargs)
+        current_role = self.instance.role
+        staff_roles = (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.INTERN)
+        self.fields['role'].choices = [(role, role.label) for role in HospitalMembership.Role
+                                       if role in staff_roles or role == current_role]
+        if current_role not in staff_roles:
+            self.fields['role'].disabled = True
+        else:
+            self.fields.pop('review_all')
         if not is_owner:
-            for name in ('role', 'can_treat', 'review_all'):
+            for name in ('role', 'can_treat'):
                 self.fields[name].disabled = True
 
     def clean(self):
@@ -64,7 +68,17 @@ class HospitalSettingsForm(forms.ModelForm):
 
     class Meta:
         model = Hospital
-        fields = ('name', 'time_zone')
+        fields = ('name', 'time_zone', 'default_doctor')
+        labels = {'default_doctor': 'Default treating doctor'}
+        help_texts = {'default_doctor': 'Preselected for an intern when that doctor has one active assignment for them.'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.is_bound and 'default_doctor' not in self.data:
+            self.fields['default_doctor'].disabled = True
+        self.fields['default_doctor'].queryset = self.instance.memberships.filter(
+            active=True, user__is_active=True, can_treat=True).select_related('user').order_by(
+                'clinical_name', 'user__first_name', 'user__last_name', 'pk')
 
     def clean_logo_upload(self):
         upload = self.cleaned_data['logo_upload']
@@ -133,11 +147,19 @@ class AssignmentForm(forms.ModelForm):
 
 class HospitalCaptureForm(PatientDetailsForm):
     tf_shift = None
-    assignment = forms.ModelChoiceField(queryset=HospitalAssignment.objects.none(), label='OPD / camp and treating doctor')
+    assignment = forms.ModelChoiceField(queryset=HospitalAssignment.objects.none(), label='Treating doctor',
+                                        empty_label='Choose a doctor and OPD or camp')
 
     def __init__(self, *args, member, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['assignment'].queryset = capture_assignments(member).select_related('event', 'doctor__user')
+        assignments = capture_assignments(member).select_related('event', 'doctor__user').order_by(
+            'doctor__clinical_name', 'doctor__user__first_name', 'doctor__user__last_name', 'event__name', 'pk')
+        self.fields['assignment'].queryset = assignments
+        default_id = member.hospital.default_doctor_id
+        if not self.is_bound and default_id:
+            defaults = list(assignments.filter(doctor_id=default_id).values_list('pk', flat=True)[:2])
+            if len(defaults) == 1:
+                self.initial['assignment'] = defaults[0]
         self.order_fields(['assignment'])
         if member.can_treat:
             for field in ('name_of_intern', 'roll_number', 'academic_year'):

@@ -14,7 +14,7 @@ from django.utils.crypto import salted_hmac
 import base64
 from .access import active_grant, can_review
 from .workspace_access import (
-    authoritative_google_email, platform_invitation_pending, recent_platform_google_signin, workspace_signin_allowed,
+    authoritative_google_email, recent_admin_google_signin, workspace_invitation_pending, workspace_signin_allowed,
 )
 
 
@@ -29,7 +29,7 @@ class ClosedAccountAdapter(DefaultAccountAdapter):
         request = self.request
         if (app == 'allauth.mfa' and request and request.user.is_authenticated
                 and request.resolver_match and request.resolver_match.url_name == 'mfa_activate_totp'
-                and not is_mfa_enabled(request.user) and recent_platform_google_signin(request)):
+                and not is_mfa_enabled(request.user) and recent_admin_google_signin(request)):
             return False
         return super().is_reauthentication_required(app=app, **kwargs)
 
@@ -60,7 +60,7 @@ class InvitedSocialAdapter(DefaultSocialAccountAdapter):
             return False
         candidates = list(get_user_model().objects.filter(email__iexact=email)[:2])
         return len(candidates) == 1 and candidates[0].is_active and (
-            can_review(candidates[0]) or active_grant(email) or platform_invitation_pending(email))
+            can_review(candidates[0]) or active_grant(email) or workspace_invitation_pending(email))
 
     def allowed(self, sociallogin):
         if sociallogin.account.provider != 'google':
@@ -90,7 +90,7 @@ class InvitedSocialAdapter(DefaultSocialAccountAdapter):
                             profile_email = profile.get('email')
                             if (not sociallogin.account.pk and authoritative_google_email(profile, identity.email)
                                     and isinstance(profile_email, str) and profile_email.lower() == identity.email.lower()
-                                    and platform_invitation_pending(identity.email)):
+                                    and workspace_invitation_pending(identity.email)):
                                 account, _ = SocialAccount.objects.get_or_create(
                                     provider='google', uid=sociallogin.account.uid,
                                     defaults={'user': sociallogin.user, 'extra_data': profile})

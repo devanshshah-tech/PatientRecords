@@ -27,6 +27,8 @@ class Hospital(models.Model):
     time_zone = models.CharField(max_length=64, default='Asia/Kolkata', validators=[validate_time_zone])
     active = models.BooleanField(default=True)
     logo = models.BinaryField(null=True)
+    default_doctor = models.ForeignKey('HospitalMembership', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='+')
 
     def __str__(self):
         return self.name
@@ -40,8 +42,8 @@ class PlatformAdministrator(models.Model):
 
 class HospitalMembership(models.Model):
     class Role(models.TextChoices):
-        OWNER = 'owner', 'Hospital owner'
-        MANAGER = 'manager', 'Access manager'
+        OWNER = 'owner', 'Hospital administrator'
+        MANAGER = 'manager', 'Hospital access manager'
         DOCTOR = 'doctor', 'Doctor'
         INTERN = 'intern', 'Intern'
 
@@ -53,12 +55,13 @@ class HospitalMembership(models.Model):
     active = models.BooleanField(default=True)
     can_treat = models.BooleanField(default=False)
     review_all = models.BooleanField(default=False)
+    clinical_name = models.CharField(max_length=150, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['hospital', 'user'], name='one_membership_per_hospital')]
 
     def __str__(self):
-        return self.user.get_full_name() or self.user.email
+        return self.clinical_name or self.user.get_full_name() or self.user.email
 
 
 class HospitalInvitation(models.Model):
@@ -119,7 +122,8 @@ class HospitalAssignment(models.Model):
                                               name='hospital_assignment_end_after_start')]
 
     def __str__(self):
-        return f'{self.event} · {self.doctor.user.get_full_name() or self.doctor.user.email}'
+        name = self.doctor.clinical_name or self.doctor.user.get_full_name() or 'Treating doctor'
+        return f'{name} · {self.event}'
 
 
 class VisitReviewGrant(models.Model):

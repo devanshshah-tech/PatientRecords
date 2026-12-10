@@ -114,3 +114,6 @@
     width: auto;
     padding-block: .35rem;
 }
+.capture-field {
+  margin: 1.2rem 0;
+}

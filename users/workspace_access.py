@@ -42,8 +42,6 @@ def workspace_signin_allowed(sociallogin, verified):
     if PlatformAdministrator.objects.filter(active=True).filter(
             Q(google_subject=subject) | Q(google_subject__isnull=True, email__in=emails)).exists():
         return True
-    if not settings.HOSPITAL_WORKSPACES_ENABLED:
-        return False
     if HospitalInvitation.pending().filter(email__in=emails).exists():
         return True
     # Memberships belong to an established account, not a matching email string.
@@ -54,8 +52,6 @@ def workspace_signin_allowed(sociallogin, verified):
 
 
 def active_memberships(request):
-    if not settings.HOSPITAL_WORKSPACES_ENABLED:
-        return HospitalMembership.objects.none()
     subjects = list(verified_google_accounts(request).values())
     if not subjects:
         return HospitalMembership.objects.none()
@@ -77,9 +73,10 @@ def pending_platform_admin(request):
         active=True, google_subject__isnull=True, email__in=accounts)
 
 
-def platform_invitation_pending(email):
-    return PlatformAdministrator.objects.filter(
-        active=True, google_subject__isnull=True, email=email.lower()).exists()
+def workspace_invitation_pending(email):
+    email = email.lower()
+    return (PlatformAdministrator.objects.filter(active=True, google_subject__isnull=True, email=email).exists()
+            or HospitalInvitation.pending().filter(email=email).exists())
 
 
 def is_platform_admin(request):
@@ -99,11 +96,16 @@ def platform_status(request):
     return 'pending' if entries else None
 
 
-def recent_platform_google_signin(request):
-    if not pending_platform_admin(request).exists():
+def recent_admin_google_signin(request):
+    accounts = verified_google_accounts(request)
+    if not accounts:
+        return False
+    if not (PlatformAdministrator.objects.filter(active=True, google_subject__isnull=True, email__in=accounts).exists()
+            or HospitalInvitation.pending().filter(email__in=accounts, role__in=(
+                HospitalMembership.Role.OWNER, HospitalMembership.Role.MANAGER)).exists()):
         return False
     now = timezone.now().timestamp()
-    subjects = verified_google_accounts(request).values()
+    subjects = accounts.values()
     return any(entry.get('method') == 'socialaccount' and entry.get('provider') == 'google'
         and entry.get('uid') in subjects and isinstance(entry.get('at'), (float, int))
         and 0 <= now - entry['at'] < account_settings.REAUTHENTICATION_TIMEOUT
@@ -111,8 +113,6 @@ def recent_platform_google_signin(request):
 
 
 def workspace_display_role(request):
-    if not settings.HOSPITAL_WORKSPACES_ENABLED:
-        return None
     accounts = verified_google_accounts(request)
     if not accounts:
         return None
@@ -137,15 +137,21 @@ def has_workspace_mfa(request):
 
 
 def clinical_membership(request, hospital_id):
+    if not settings.HOSPITAL_WORKSPACES_ENABLED:
+        raise Http404
     member = workspace_membership(request, hospital_id)
     if can_manage_staff(member) and not has_workspace_mfa(request):
         raise PermissionDenied
     return member
 
 
+def can_review_hospital_visits(member):
+    return member.can_treat or (can_manage_staff(member) and member.review_all)
+
+
 def allowed_visits(member):
     visits = Visit.objects.filter(patient__hospital_id=member.hospital_id)
-    if member.review_all:
+    if can_manage_staff(member) and member.review_all:
         return visits
     if not member.can_treat:
         return visits.none()
