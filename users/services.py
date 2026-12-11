@@ -108,26 +108,31 @@ def save_submission(user, details, photos, *, membership=None):
         with transaction.atomic():
             drive = None
             if membership:
-                membership = HospitalMembership.objects.select_for_update(of=('self',)).filter(
-                    pk=membership.pk, user=user, active=True, hospital__active=True).first()
-                if membership is None:
+                # Lock the submitter and selected doctor in the same order for concurrent captures.
+                locked_members = {item.pk: item for item in HospitalMembership.objects.select_for_update(of=('self',))
+                    .filter(pk__in=[membership.pk, doctor_id], hospital_id=membership.hospital_id,
+                            active=True, hospital__active=True).order_by('pk')}
+                membership = locked_members.get(membership.pk)
+                if membership is None or membership.user_id != user.pk:
                     raise ValidationError('Your access has expired or been revoked.')
                 if original_clinician:
                     if not (membership.can_treat and uses_original_anand_capture(membership.hospital) and location == ANAND):
                         raise ValidationError('Your original Anand capture access is unavailable.')
-                    doctor_id = membership.pk
                 elif not settings.HOSPITAL_WORKSPACES_ENABLED:
                     raise ValidationError('Workspace capture is unavailable.')
                 elif assignment is not None:
                     assignment = capture_assignments(membership).select_for_update(of=('self',)).filter(pk=assignment.pk).first()
                     if assignment is None:
                         raise ValidationError('Your rotation has ended or been revoked.')
+                    if doctor_id is not None and doctor_id != assignment.doctor_id:
+                        raise ValidationError('For a different treating doctor, choose Regular visit instead of an OPD or camp.')
                     doctor_id, event_id = assignment.doctor_id, assignment.event_id
-                elif membership.can_treat:
-                    doctor_id = membership.pk
-                else:
+                elif not membership.can_treat:
                     raise ValidationError('Your rotation has ended or been revoked.')
                 if membership.can_treat:
+                    doctor_id = doctor_id or membership.pk
+                    if doctor_id not in locked_members or not treating_doctors(membership.hospital).filter(pk=doctor_id).exists():
+                        raise ValidationError('Choose an active treating doctor.')
                     details['name_of_assistant'] = ''
             else:
                 if not can_submit(user):

@@ -189,8 +189,9 @@ class HospitalCaptureForm(PatientDetailsForm):
 
     def __init__(self, *args, member, original_capture=False, **kwargs):
         super().__init__(*args, **kwargs)
-        assignments = capture_assignments(member).select_related('event', 'doctor__user').order_by(
-            'doctor__clinical_name', 'doctor__user__first_name', 'doctor__user__last_name', 'event__name', 'pk')
+        assignments = HospitalAssignment.objects.none() if original_capture else (
+            capture_assignments(member).select_related('event', 'doctor__user').order_by(
+                'doctor__clinical_name', 'doctor__user__first_name', 'doctor__user__last_name', 'event__name', 'pk'))
         self.fields['assignment'].queryset = assignments
         default_id = member.hospital.default_doctor_id
         if not self.is_bound and default_id:
@@ -200,16 +201,20 @@ class HospitalCaptureForm(PatientDetailsForm):
         if member.can_treat:
             for field in ('name_of_assistant', 'roll_number', 'academic_year'):
                 self.fields.pop(field)
+            doctors = treating_doctors(member.hospital).select_related('user').order_by(
+                'clinical_name', 'user__first_name', 'user__last_name', 'pk')
+            if member.role == HospitalMembership.Role.DOCTOR or not doctors.filter(pk=default_id).exists():
+                default_id = member.pk
+            self.fields['treating_doctor'] = TreatingDoctorChoice(
+                queryset=doctors, label='Treating doctor', initial=default_id, required=False, empty_label=None,
+            )
             if original_capture or not assignments.exists():
                 self.fields.pop('assignment')
-                self.fields['treating_doctor'] = TreatingDoctorChoice(
-                    queryset=treating_doctors(member.hospital).filter(pk=member.pk).select_related('user'),
-                    label='Treating doctor', initial=member.pk, disabled=True,
-                )
             else:
+                self.fields['assignment'].label = 'OPD or camp'
                 self.fields['assignment'].required = False
                 self.fields['assignment'].empty_label = 'Regular visit'
-        self.order_fields(['assignment', 'treating_doctor'])
+        self.order_fields(['treating_doctor', 'assignment'])
 
 
 class VisitShareForm(forms.Form):

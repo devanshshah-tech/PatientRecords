@@ -401,17 +401,32 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(response, 'Synthetic Updated Roster Name')
         self.assertNotContains(response, 'Synthetic Clinician')
         self.assertEqual(response.context['form']['treating_doctor'].value(), doctor.pk)
-        self.assertTrue(response.context['form'].fields['treating_doctor'].disabled)
+        self.assertFalse(response.context['form'].fields['treating_doctor'].disabled)
+        self.assertContains(response, 'Synthetic Default Doctor')
         self.assertNotContains(response, 'This visit is at Tribhuvandas Foundation')
-        self.assertEqual(
-            self.login(self.owner, mfa=True, client=Client()).get(capture).context['form']['treating_doctor'].value(),
-            default_doctor.pk,
-        )
+        admin_client = self.login(self.owner, mfa=True, client=Client())
+        self.assertEqual(admin_client.get(capture).context['form']['treating_doctor'].value(), default_doctor.pk)
+        foreign_doctor = self.member(self.other, self.user('different-hospital-doctor'), 'doctor')
+        rejected = self.client.post(capture, submission(treating_doctor=foreign_doctor.pk,
+            patient_images=synthetic_photo()))
+        self.assertContains(rejected, 'Select a valid choice.')
+        self.assertFalse(Visit.objects.exists())
         with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
-            result = self.client.post(capture, submission(treating_doctor=default_doctor.pk,
+            result = self.client.post(capture, submission(treating_doctor=doctor.pk,
                 patient_images=synthetic_photo()), HTTP_ACCEPT='application/json')
             self.assertEqual(result.status_code, 201)
             self.assertEqual(self.client.get(result.json()['redirect_url']).status_code, 200)
+            result = self.client.post(capture, submission(patient_id='2', treating_doctor=default_doctor.pk,
+                patient_images=synthetic_photo()), HTTP_ACCEPT='application/json')
+            self.assertEqual(result.status_code, 201)
+            reassigned = Visit.objects.get(treating_doctor=default_doctor)
+            self.assertEqual(reassigned.submitted_by, clinician)
+            receipt = self.client.get(result.json()['redirect_url'])
+            self.assertContains(receipt, '1 image uploaded successfully.')
+            self.assertNotContains(receipt, 'View saved visit')
+            detail = reverse('workspace_visit_detail', args=[self.anand.pk, reassigned.pk])
+            self.assertEqual(self.client.get(detail).status_code, 404)
+            self.assertEqual(admin_client.get(detail).status_code, 200)
         own = Visit.objects.get(treating_doctor=doctor)
         self.assertIsNone(own.patient.hospital_id)
         self.assertEqual(own.patient.location, 'AnandHospital')
@@ -687,6 +702,33 @@ class HospitalWorkspaceTests(TestCase):
         revoke_url = reverse('revoke_visit_grant', args=[self.anand.pk, visit.pk, grant.pk])
         self.assertEqual(self.client.post(revoke_url).status_code, 302)
         self.assertEqual(reviewing_client.get(photo_url).status_code, 404)
+
+    def test_doctor_can_select_another_treating_doctor_for_a_regular_workspace_visit(self):
+        capturing_user = self.user('capturing-doctor')
+        clinician = self.member(self.anand, capturing_user, 'doctor')
+        colleague = self.member(self.anand, self.user('selected-doctor'), 'doctor')
+        event = HospitalEvent.objects.create(hospital=self.anand, name='Synthetic OPD', kind='opd')
+        rotation = HospitalAssignment.objects.create(event=event, doctor=clinician,
+            starts_at=timezone.now()-timedelta(days=1), ends_at=timezone.now()+timedelta(days=1))
+        HospitalDriveConnection.objects.create(hospital=self.anand, owner_email=self.owner.email,
+            google_subject='synthetic-storage', root_id='synthetic_root', credential=b'test')
+        self.login(capturing_user)
+        capture = reverse('workspace_submit_patient_details', args=[self.anand.pk])
+        form = self.client.get(capture).context['form']
+        self.assertEqual(form['treating_doctor'].value(), clinician.pk)
+        self.assertEqual(form.fields['assignment'].label, 'OPD or camp')
+        response = self.client.post(capture, submission(assignment=rotation.pk, treating_doctor=colleague.pk,
+            patient_images=synthetic_photo()))
+        self.assertContains(response, 'choose Regular visit')
+        self.assertFalse(Visit.objects.exists())
+        with patch('users.workspace_drive.HospitalDriveStorage.save', return_value='drive/synthetic_photo'):
+            result = self.client.post(capture, submission(treating_doctor=colleague.pk,
+                patient_images=synthetic_photo()), HTTP_ACCEPT='application/json')
+        self.assertEqual(result.status_code, 201)
+        saved = Visit.objects.get()
+        self.assertEqual(saved.treating_doctor, colleague)
+        self.assertIsNone(saved.event_id)
+        self.assertContains(self.client.get(result.json()['redirect_url']), '1 image uploaded successfully.')
 
     def test_rotation_expiry_blocks_submission_and_scopes_external_storage(self):
         assistant, doctor = self.user('assistant'), self.user('doctor')
