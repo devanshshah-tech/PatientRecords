@@ -1,4 +1,5 @@
 from allauth.mfa.utils import is_mfa_enabled
+from allauth.socialaccount.models import SocialAccount
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -17,10 +18,10 @@ from .models import (
     PlatformAdministrator, Visit, VisitReviewGrant,
 )
 from .workspace_access import (
-    active_memberships, can_manage_staff, can_review_hospital_visits, capture_assignments, clinical_membership,
+    active_memberships, allowed_visits, can_manage_staff, can_review_hospital_visits, capture_assignments, clinical_membership,
     has_workspace_mfa, is_platform_admin,
     pending_platform_admin, platform_selected_hospital, recent_admin_google_signin, verified_google_accounts,
-    workspace_membership,
+    uses_original_anand_capture, workspace_membership,
 )
 from .workspace_forms import (
     AssignmentForm, CreateHospitalForm, EventForm, HospitalSettingsForm, InvitationForm, MembershipForm,
@@ -186,9 +187,15 @@ def accept_hospital_invitation(request, invitation_id):
         invite = get_object_or_404(matching.select_for_update(of=('self',)))
         if invite.role in ADMIN_ROLES and (response := mfa_required(request)):
             return response
+        subject = accounts[invite.email]
+        clinical_name = ''
+        if invite.role == ROLES.DOCTOR:
+            profile = SocialAccount.objects.get(user=request.user, provider='google', uid=subject).extra_data or {}
+            names = (profile.get('given_name'), profile.get('family_name'))
+            clinical_name = ' '.join(name.strip() for name in names if isinstance(name, str) and name.strip())[:150]
         member, created = HospitalMembership.objects.get_or_create(hospital=hospital, user=request.user,
-            defaults={'role': invite.role, 'google_subject': accounts[invite.email],
-                      'can_treat': invite.role == ROLES.DOCTOR})
+            defaults={'role': invite.role, 'google_subject': subject, 'clinical_name': clinical_name,
+                      'can_treat': invite.role in (ROLES.DOCTOR, ROLES.OWNER)})
         if not created:
             return HttpResponse('Ask a hospital administrator to manage your existing membership.', status=409)
         invite.accepted_by = request.user
@@ -254,17 +261,17 @@ def hospital_home(request, hospital_id, clinical_dashboard=False):
     else:
         member = workspace_membership(request, hospital_id)
         hospital = member.hospital
-    clinical = settings.HOSPITAL_WORKSPACES_ENABLED
+    clinical = settings.HOSPITAL_WORKSPACES_ENABLED or (
+        member is not None and member.can_treat and uses_original_anand_capture(hospital))
     doctor = member is not None and member.role == ROLES.DOCTOR
     manages_staff = member is not None and can_manage_staff(member)
     can_review_visits = clinical and (bool(platform_hospital) or can_review_hospital_visits(member))
-    can_capture = clinical and member is not None and capture_assignments(member).exists()
+    can_capture = clinical and member is not None and (member.can_treat or capture_assignments(member).exists())
     if clinical_dashboard and not (can_review_visits or can_capture):
         raise Http404
     show_clinical = clinical_dashboard or not manages_staff
     return render(request, 'workspaces/home.html', {'hospital': hospital, 'member': member,
         'from_platform': bool(platform_hospital),
-        'clinical_unavailable': doctor and member.can_treat and not clinical,
         'choose_hospital': doctor and active_memberships(request).exclude(hospital_id=hospital_id).exists(),
         'hospital_invitations': doctor and HospitalInvitation.pending().filter(
             email__in=verified_google_accounts(request)).exists(),
@@ -375,7 +382,8 @@ def hospital_staff_edit(request, hospital_id, member_id):
         delete_url = (reverse('hospital_staff_delete', args=[hospital_id, member.pk])
                       if not member.active and member.role in (ROLES.DOCTOR, ROLES.INTERN) else '')
         was_owner = member.active and member.role == ROLES.OWNER
-        form = MembershipForm(request.POST or None, instance=member, is_owner=owner)
+        form = MembershipForm(request.POST or None, instance=member, is_owner=owner,
+                              is_self=member.user_id == request.user.pk)
         if form.is_valid():
             if (was_owner and (not member.active or member.role != ROLES.OWNER)
                     and not staff.filter(role=ROLES.OWNER, active=True).exclude(pk=member.pk).exists()):
@@ -513,9 +521,9 @@ def end_hospital_assignment(request, hospital_id, assignment_id):
 @require_http_methods(['GET', 'POST'])
 def share_hospital_visit(request, hospital_id, visit_id):
     actor = clinical_membership(request, hospital_id)
-    visit = get_object_or_404(Visit, pk=visit_id, patient__hospital_id=hospital_id, treating_doctor=actor)
     if not actor.can_treat:
         raise PermissionDenied
+    visit = get_object_or_404(allowed_visits(actor), pk=visit_id, treating_doctor=actor)
     first = Visit.objects.filter(patient_id=visit.patient_id, event_id=visit.event_id,
         treating_doctor=actor, visit_number=visit.visit_number).order_by('created_at', 'pk').first()
     with timezone.override(actor.hospital.time_zone):
@@ -537,7 +545,7 @@ def revoke_visit_grant(request, hospital_id, visit_id, grant_id):
     actor = clinical_membership(request, hospital_id)
     if not actor.can_treat:
         raise PermissionDenied
-    visit = get_object_or_404(Visit, pk=visit_id, patient__hospital_id=hospital_id, treating_doctor=actor)
+    visit = get_object_or_404(allowed_visits(actor), pk=visit_id, treating_doctor=actor)
     with transaction.atomic():
         grant = get_object_or_404(VisitReviewGrant.objects.select_for_update(of=('self',)), pk=grant_id,
             visit__patient_id=visit.patient_id, visit__event_id=visit.event_id,
