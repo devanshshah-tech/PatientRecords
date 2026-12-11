@@ -11,9 +11,7 @@
   <form id="patient-form" method="post" data-uploads-enabled="{{ uploads_enabled|yesno:'true,false' }}" action="{{ capture_url }}">
     {% csrf_token %}
     {% if form.assignment or form.treating_doctor %}
-      {% if form.assignment %}
-        {{ form.assignment.as_field_group }}
-      {% else %}
+      {% if form.treating_doctor %}
         {{ form.treating_doctor.as_field_group }}
         {% if form.tf_doctor_id %}
           <div id="tf-visit-option" data-doctor-id="{{ form.tf_doctor_id|stringformat:'s' }}"{% if not form.show_tf_option %} hidden{% endif %}>
@@ -21,6 +19,7 @@
           </div>
         {% endif %}
       {% endif %}
+      {% if form.assignment %}{{ form.assignment.as_field_group }}{% endif %}
       {{ form.non_field_errors }}
       {% for field in form.hidden_fields %}{{ field }}{% endfor %}
       <div id="visit-details">

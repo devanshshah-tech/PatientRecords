@@ -316,17 +316,20 @@ def submission_success(request, submission_id, hospital_id=None):
     if member is None and not can_submit(request.user):
         raise PermissionDenied
     visits = Visit.objects.select_related('patient')
-    if member and member.can_treat:
-        visits = allowed_visits(member).filter(treating_doctor=member).select_related('patient')
+    if member and member.can_treat and uses_original_anand_capture(member.hospital):
+        visits = visits.filter(patient__hospital__isnull=True, patient__location=ANAND,
+                              treating_doctor__hospital_id=member.hospital_id)
     else:
         visits = visits.filter(patient__hospital_id=hospital_id)
     visit = get_object_or_404(visits, submission_id=submission_id, submitted_by=request.user)
     if member and not member.can_treat and not capture_assignments(member).filter(
             event_id=visit.event_id, doctor_id=visit.treating_doctor_id).exists():
         raise PermissionDenied
+    can_review_visit = (can_review_hospital_visits(member) and allowed_visits(member).filter(pk=visit.pk).exists()
+                        if member else can_review(request.user))
     return render(request, 'submission_success.html', {'visit': visit,
-        'photo_count': visit.photos.count(), 'can_review': can_review_hospital_visits(member)
-        if member else can_review(request.user), **clinical_navigation(member.hospital if member else None)})
+        'photo_count': visit.photos.count(), 'can_review': can_review_visit,
+        **clinical_navigation(member.hospital if member else None)})
 
 
 @login_required
