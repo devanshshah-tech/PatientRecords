@@ -1,3 +1,5 @@
+from time import time
+
 from allauth.account import app_settings as account_settings
 from allauth.account.authentication import get_authentication_records
 from allauth.mfa.utils import is_mfa_enabled
@@ -107,7 +109,7 @@ def recent_admin_google_signin(request):
             or HospitalInvitation.pending().filter(email__in=accounts, role__in=(
                 HospitalMembership.Role.OWNER, HospitalMembership.Role.MANAGER)).exists()):
         return False
-    now = timezone.now().timestamp()
+    now = time()
     subjects = accounts.values()
     return any(entry.get('method') == 'socialaccount' and entry.get('provider') == 'google'
         and entry.get('uid') in subjects and isinstance(entry.get('at'), (float, int))
