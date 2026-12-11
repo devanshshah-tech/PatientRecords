@@ -56,7 +56,6 @@
       </details>
     {% endif %}
     {% if not can_submit and not can_review and not workspace_role and not platform_status %}<p class="notice">Your access is not active. Ask your administrator to check your invitation or expiry date.</p>{% endif %}
-    <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="secondary">Sign out</button></form>
   {% endif %}
 </section>
 {% endblock %}

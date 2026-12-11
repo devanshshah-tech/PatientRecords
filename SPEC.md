@@ -156,6 +156,8 @@ The verified workspace role appears in the sign-in message. When a doctor accept
 
 Doctors with one active membership open that hospital directly from the homepage unless they also have original clinical record permissions, in which case the homepage offers both routes. Hospital administration pages keep staff and workspace settings separate from clinical actions. Newly accepted hospital administrators treat patients by default and can turn off Treat patients. An administrator cannot suspend their own membership.
 
+The shared header provides a CSRF-protected Sign out button on signed-in pages, including the doctor workspace opened directly after sign-in. Signing out ends the PROGNOS session and returns to the public homepage.
+
 Hospital administrators who are their workspace's default treating doctor and have clinical access can open Recent visits and Find records and compare photos from My visits on the main page. This view follows their assignments and active shares through results, visit details, comparisons, and private images. The Clinical Dashboard retains hospital-wide review for administrators with that permission. Accounts with original clinical permissions can also open the original records from the main page.
 
 Hospital administrators and delegated access managers can delete a suspended doctor or assistant membership after confirming. Delete applies to the selected hospital membership, revokes unused doctor or assistant invitations for that address, and records an audit event. Memberships referenced by clinical or rotation history remain suspended.
