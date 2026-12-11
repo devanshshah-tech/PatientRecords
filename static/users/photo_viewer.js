@@ -8,6 +8,7 @@
   const minus = get('photo-zoom-out'), plus = get('photo-zoom-in'), fit = get('photo-fit');
   const left = get('photo-rotate-left'), right = get('photo-rotate-right');
   const level = get('photo-zoom-level'), close = get('photo-viewer-close');
+  const originalPhotoPath = /^\/(?:workspaces\/[0-9a-f-]{36}\/(?:my-visits\/)?)?photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/i;
   let zoom = 1, rotation = 0, x = 0, y = 0, width = 0, height = 0, loaded = false;
   let opener = null, overflow = '', drag = null;
   function render() {
@@ -50,7 +51,7 @@
     const link = event.target.closest('[data-photo-viewer]');
     if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const path = link.getAttribute('href');
-    if (!/^\/(?:workspaces\/[0-9a-f-]{36}\/)?photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/i.test(path)) return;
+    if (!originalPhotoPath.test(path)) return;
     event.preventDefault();
     if (dialog.open) return;
     opener = link;
