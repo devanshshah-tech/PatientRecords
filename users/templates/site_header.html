@@ -9,4 +9,10 @@
       <option value="dark">Dark</option>
     </select>
   </label>
+  {% if user.is_authenticated and request.resolver_match.url_name != 'account_logout' %}
+    <form method="post" action="{% url 'account_logout' %}">
+      {% csrf_token %}
+      <button type="submit" class="secondary">Sign out</button>
+    </form>
+  {% endif %}
 </header>

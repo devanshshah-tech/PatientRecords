@@ -69,6 +69,24 @@ class HospitalWorkspaceTests(TestCase):
         request.session.save()
         return client
 
+    def test_doctor_can_sign_out_from_the_workspace_home(self):
+        doctor = self.user('workspace-doctor')
+        self.member(self.anand, doctor, 'doctor')
+        client = self.login(doctor, client=Client(enforce_csrf_checks=True))
+        home = reverse('index')
+        workspace = reverse('hospital_home', args=[self.anand.pk])
+        logout = reverse('account_logout')
+        self.assertRedirects(client.get(home), workspace)
+        dashboard = client.get(workspace)
+        self.assertContains(dashboard, f'<form method="post" action="{logout}">')
+        self.assertContains(dashboard, '>Sign out</button>')
+        self.assertEqual(client.post(logout).status_code, 403)
+        self.assertRedirects(client.post(logout, HTTP_X_CSRFTOKEN=client.cookies['csrftoken'].value), home)
+        public_home = client.get(home)
+        self.assertContains(public_home, 'Sign in with Google')
+        self.assertNotContains(public_home, f'action="{logout}"')
+        self.assertEqual(client.get(workspace).status_code, 302)
+
     def test_platform_bootstrap_requires_verified_google_subject_and_mfa(self):
         operator = self.user('operator', mfa=True)
         with patch.dict('os.environ', {'PLATFORM_SUPERADMIN_EMAILS': f'{operator.email},other-operator@example.test'}):
