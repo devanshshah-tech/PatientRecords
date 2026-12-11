@@ -1,6 +1,6 @@
 from allauth.account.models import EmailAddress
 from django.utils import timezone
-from .models import InternAccess
+from .models import AssistantAccess
 
 
 def can_review(user):
@@ -9,7 +9,7 @@ def can_review(user):
 
 def active_grant(email):
     now = timezone.now()
-    return InternAccess.objects.filter(email__iexact=email, revoked=False,
+    return AssistantAccess.objects.filter(email__iexact=email, revoked=False,
         starts_at__lte=now, expires_at__gt=now).exists()
 
 

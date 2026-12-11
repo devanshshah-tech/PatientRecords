@@ -1,10 +1,9 @@
 ﻿{% extends 'base_entrance.html' %}
-{% block title %}Sign in | Patient Records{% endblock %}
+{% block title %}Sign in | {{ app_name }}{% endblock %}
 {% block content %}
 <section class="signin-layout" aria-labelledby="signin-title">
   <div class="signin-intro">
-    <p class="eyebrow">Patient Records</p>
-    <h1 id="signin-title">Better care starts with a clear record.</h1>
+    <h1 id="signin-title">{% if process == 'connect' %}Connect to{% else %}Sign in to{% endif %} {{ app_name }}</h1>
     <p class="signin-description">A dedicated workspace for patient visits, clinical photographs and follow-up care.</p>
     <div class="signin-feature"><span aria-hidden="true">01</span><div><h2>Document each visit</h2><p>Capture patient photographs with consent and keep visits together.</p></div></div>
     <div class="signin-feature"><span aria-hidden="true">02</span><div><h2>Follow progress over time</h2><p>Authorized doctors can review records and compare photographs.</p></div></div>
@@ -23,7 +22,7 @@
       {% csrf_token %}
       <button type="submit" class="google-signin"><span class="google-letter" aria-hidden="true">G</span>Continue with {{ provider.name }}</button>
     </form>
-    <p class="signin-account-hint">Have more than one Google account? Choose your approved hospital or intern account on the next screen.</p>
+    <p class="signin-account-hint">Have more than one Google account? Choose your approved hospital or assistant account on the next screen.</p>
     <div class="signin-help"><h3>Need access?</h3><p>Ask your administrator to check your invitation or access dates.</p></div>
     <p class="signin-privacy">For authorized hospital personnel. Patient records and photographs are available only according to your assigned access.</p>
     <a class="signin-back" href="{% url 'index' %}">Back to home</a>

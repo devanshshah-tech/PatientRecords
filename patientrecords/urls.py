@@ -13,11 +13,15 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.conf import settings
 from django.contrib import admin
 from django.urls import path, include, re_path
 from django.http import Http404
 from django.shortcuts import redirect
 from django.conf.urls import handler404
+
+admin.site.site_header = f'{settings.APP_NAME} administration'
+admin.site.site_title = settings.APP_NAME
 
 def user_login_redirect(request):
     # Redirect users to Google OAuth login

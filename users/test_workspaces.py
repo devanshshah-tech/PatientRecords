@@ -25,7 +25,7 @@ from google.oauth2.credentials import Credentials
 from .adapters import InvitedSocialAdapter
 from .models import (
     AuditEvent, Hospital, HospitalAssignment, HospitalDriveAttempt, HospitalDriveConnection, HospitalEvent, HospitalInvitation,
-    HospitalMembership, Patient, Photo, PlatformAdministrator, Visit,
+    HospitalMembership, Patient, Photo, PlatformAdministrator, Visit, VisitReviewGrant,
 )
 from .workspace_drive import SCOPES, RevokedHospitalDriveGrant, configured, credentials_for, encrypt_credentials
 from .tests import submission, synthetic_photo
@@ -279,10 +279,87 @@ class HospitalWorkspaceTests(TestCase):
 
     @override_settings(HOSPITAL_WORKSPACES_ENABLED=False, PHOTO_STORAGE='drive',
                        DRIVE_LOCATION_FOLDER_IDS={'AnandHospital': 'synthetic-folder'})
-    def test_anand_doctor_can_capture_and_review_only_assigned_or_shared_original_visits(self):
+    def test_default_treating_admin_home_links_review_only_assigned_and_shared_visits(self):
+        admin = HospitalMembership.objects.get(user=self.owner, hospital=self.anand)
+        admin.can_treat = admin.review_all = True
+        admin.save(update_fields=['can_treat', 'review_all'])
         self.anand.legacy_capture_location = 'AnandHospital'
         self.anand.legacy_drive_authorized = True
-        self.anand.save(update_fields=['legacy_capture_location', 'legacy_drive_authorized'])
+        self.anand.default_doctor = admin
+        self.anand.save(update_fields=['legacy_capture_location', 'legacy_drive_authorized', 'default_doctor'])
+        self.owner.user_permissions.add(Permission.objects.get(codename='compare_patients'))
+        doctor_user = self.user('other-treating-doctor')
+        doctor = self.member(self.anand, doctor_user, 'doctor')
+        patient = Patient.objects.create(patient_id='000001')
+        visits = [
+            Visit.objects.create(patient=patient, submitted_by=self.owner, treating_doctor=assigned,
+                case_year='2026', consent_confirmed=True, visit_number=number,
+                details={'name_of_patient': label, 'diagnosis': label})
+            for number, (assigned, label) in enumerate(
+                [(admin, 'My own visit'), (doctor, 'Shared visit'), (doctor, 'Hospital-wide visit')], start=1)
+        ]
+        own, shared, other = visits
+        grant = VisitReviewGrant.objects.create(visit=shared, grantee=admin, granted_by=doctor,
+                                               expires_at=timezone.now() + timedelta(days=1))
+        own_photo, shared_photo, other_photo = [
+            Photo.objects.create(visit=visit, image='synthetic.jpg', thumbnail=b'thumbnail', size_bytes=1)
+            for visit in visits
+        ]
+        self.login(self.owner, mfa=True)
+        hospital = self.anand.pk
+        recent = reverse('personal_recent_visits', args=[hospital])
+        search = reverse('personal_doctor_search', args=[hospital])
+        compare = reverse('personal_comparison', args=[hospital])
+        home = self.client.get(reverse('index'))
+        self.assertContains(home, f'href="{recent}"')
+        self.assertContains(home, f'href="{search}"')
+        self.assertContains(home, f'href="{reverse("doctor_search")}"')
+        self.assertContains(home, 'Original records')
+        dashboard = self.client.get(reverse('hospital_clinical_dashboard', args=[hospital]))
+        self.assertContains(dashboard, reverse('workspace_recent_visits', args=[hospital]))
+        for response in (self.client.get(recent), self.client.post(search, {'patient_id': '1'})):
+            self.assertContains(response, 'My own visit')
+            self.assertContains(response, 'Shared visit')
+            self.assertNotContains(response, 'Hospital-wide visit')
+        detail = reverse('personal_visit_detail', args=[hospital, own.pk])
+        thumbnail = reverse('personal_private_thumbnail', args=[hospital, own_photo.pk])
+        response = self.client.get(detail)
+        self.assertContains(response, thumbnail)
+        self.assertContains(response, f'href="{reverse("index")}"')
+        self.assertEqual(self.client.get(thumbnail).status_code, 200)
+        for route, pk in (
+            ('personal_visit_detail', other.pk), ('personal_private_thumbnail', other_photo.pk),
+            ('personal_private_photo', other_photo.pk),
+        ):
+            self.assertEqual(self.client.get(reverse(route, args=[hospital, pk])).status_code, 404)
+        response = self.client.post(compare, {'patient_id': '1', 'return_visit': own.pk,
+                                              'photos': [own_photo.pk, shared_photo.pk]})
+        self.assertContains(response, detail)
+        self.assertContains(response, reverse('personal_private_photo', args=[hospital, shared_photo.pk]))
+        self.assertNotContains(response, str(other_photo.pk))
+        response = self.client.post(compare, {'patient_id': '1', 'photos': [own_photo.pk, other_photo.pk]})
+        self.assertEqual(response.context['selected'], [])
+        self.assertContains(self.client.get(reverse('workspace_recent_visits', args=[hospital])), 'Hospital-wide visit')
+        grant.revoked_at = timezone.now()
+        grant.save(update_fields=['revoked_at'])
+        self.assertNotContains(self.client.get(recent), 'Shared visit')
+        self.assertEqual(self.client.get(
+            reverse('personal_private_thumbnail', args=[hospital, shared_photo.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('personal_recent_visits', args=[self.other.pk])).status_code, 404)
+        without_mfa = self.login(self.owner, client=Client())
+        self.assertEqual(without_mfa.get(recent).status_code, 403)
+
+    @override_settings(HOSPITAL_WORKSPACES_ENABLED=False, PHOTO_STORAGE='drive',
+                       DRIVE_LOCATION_FOLDER_IDS={'AnandHospital': 'synthetic-folder'})
+    def test_anand_doctor_can_capture_and_review_only_assigned_or_shared_original_visits(self):
+        default_doctor = HospitalMembership.objects.get(hospital=self.anand, user=self.owner)
+        default_doctor.can_treat = True
+        default_doctor.clinical_name = 'Synthetic Default Doctor'
+        default_doctor.save(update_fields=['can_treat', 'clinical_name'])
+        self.anand.legacy_capture_location = 'AnandHospital'
+        self.anand.legacy_drive_authorized = True
+        self.anand.default_doctor = default_doctor
+        self.anand.save(update_fields=['legacy_capture_location', 'legacy_drive_authorized', 'default_doctor'])
         clinician = self.user('newly-invited-clinician')
         social = SocialAccount.objects.get(user=clinician)
         social.extra_data.update(given_name='Synthetic', family_name='Clinician')
@@ -293,6 +370,8 @@ class HospitalWorkspaceTests(TestCase):
         self.assertRedirects(self.client.post(reverse('accept_hospital_invitation', args=[invitation.pk])), home)
         doctor = HospitalMembership.objects.get(hospital=self.anand, user=clinician)
         self.assertEqual(doctor.clinical_name, 'Synthetic Clinician')
+        doctor.clinical_name = 'Synthetic Updated Roster Name'
+        doctor.save(update_fields=['clinical_name'])
         scope = [self.anand.pk]
         capture = reverse('workspace_submit_patient_details', args=scope)
         recent = reverse('workspace_recent_visits', args=scope)
@@ -300,9 +379,19 @@ class HospitalWorkspaceTests(TestCase):
         response = self.client.get(home)
         for route in (capture, recent, search):
             self.assertContains(response, f'href="{route}"')
-        self.assertNotContains(self.client.get(capture), 'This visit is at Tribhuvandas Foundation')
+        response = self.client.get(capture)
+        self.assertContains(response, 'Synthetic Updated Roster Name')
+        self.assertNotContains(response, 'Synthetic Clinician')
+        self.assertEqual(response.context['form']['treating_doctor'].value(), doctor.pk)
+        self.assertTrue(response.context['form'].fields['treating_doctor'].disabled)
+        self.assertNotContains(response, 'This visit is at Tribhuvandas Foundation')
+        self.assertEqual(
+            self.login(self.owner, mfa=True, client=Client()).get(capture).context['form']['treating_doctor'].value(),
+            default_doctor.pk,
+        )
         with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
-            result = self.client.post(capture, submission(patient_images=synthetic_photo()), HTTP_ACCEPT='application/json')
+            result = self.client.post(capture, submission(treating_doctor=default_doctor.pk,
+                patient_images=synthetic_photo()), HTTP_ACCEPT='application/json')
             self.assertEqual(result.status_code, 201)
             self.assertEqual(self.client.get(result.json()['redirect_url']).status_code, 200)
         own = Visit.objects.get(treating_doctor=doctor)
@@ -328,6 +417,12 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(self.client.post(search, {'patient_id': '1'}), 'Synthetic shared encounter')
         self.assertIsNotNone(self.client.post(reverse('workspace_comparison', args=scope),
                                              {'patient_id': '1'}).context['patient'])
+        clinician.user_permissions.add(Permission.objects.get(codename='compare_patients'))
+        original = self.client.get(reverse('submit_patient_details'))
+        self.assertEqual(original.context['form']['treating_doctor'].value(), doctor.pk)
+        self.assertContains(original, 'Synthetic Updated Roster Name')
+        self.assertContains(original, 'Synthetic Default Doctor')
+        self.assertNotContains(original, 'This visit is at Tribhuvandas Foundation')
         doctor.active = False
         doctor.save(update_fields=['active'])
         self.assertEqual(self.client.get(route).status_code, 404)
@@ -391,10 +486,10 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(owner_workspace, f'<img src="{logo_url}" alt="Synthetic Rename">', html=True)
         self.assertNotContains(self.client.get(reverse('index')), f'src="{logo_url}"')
         doctor = self.user('logo-doctor')
-        intern = self.user('logo-intern')
+        assistant = self.user('logo-assistant')
         self.member(self.anand, doctor, 'doctor')
-        self.member(self.anand, intern, 'intern')
-        for member in (doctor, intern):
+        self.member(self.anand, assistant, 'assistant')
+        for member in (doctor, assistant):
             self.login(member)
             self.assertContains(self.client.get(reverse('index'), follow=True), f'src="{logo_url}"')
         self.login(self.other_owner, mfa=True)
@@ -424,7 +519,7 @@ class HospitalWorkspaceTests(TestCase):
     def test_administrator_doctor_has_separate_access_and_clinical_dashboards(self):
         self.owner.is_staff = True
         self.owner.save(update_fields=['is_staff'])
-        for name in ('compare_patients', 'change_internaccess'):
+        for name in ('compare_patients', 'change_assistantaccess'):
             self.owner.user_permissions.add(Permission.objects.get(codename=name))
         HospitalMembership.objects.filter(hospital=self.anand, user=self.owner).update(can_treat=True)
         self.login(self.owner, mfa=True)
@@ -576,11 +671,11 @@ class HospitalWorkspaceTests(TestCase):
         self.assertEqual(reviewing_client.get(photo_url).status_code, 404)
 
     def test_rotation_expiry_blocks_submission_and_scopes_external_storage(self):
-        intern, doctor = self.user('intern'), self.user('doctor')
-        member = self.member(self.anand, intern, 'intern')
+        assistant, doctor = self.user('assistant'), self.user('doctor')
+        member = self.member(self.anand, assistant, 'assistant')
         clinician = self.member(self.anand, doctor, 'doctor')
         event = HospitalEvent.objects.create(hospital=self.anand, name='Synthetic OPD', kind='opd')
-        rotation = HospitalAssignment.objects.create(event=event, doctor=clinician, intern=member,
+        rotation = HospitalAssignment.objects.create(event=event, doctor=clinician, assistant=member,
             starts_at=timezone.now()-timedelta(days=1), ends_at=timezone.now()+timedelta(days=1))
         foreign_doctor = self.member(self.other, doctor, 'doctor')
         clinician.clinical_name = 'Dr. Synthetic'
@@ -594,7 +689,7 @@ class HospitalWorkspaceTests(TestCase):
         Patient.objects.create(hospital=self.other, patient_id='000001')
         drive = HospitalDriveConnection.objects.create(hospital=self.anand, owner_email=self.owner.email,
             google_subject='synthetic-storage', root_id='synthetic_root', credential=b'test')
-        self.login(intern)
+        self.login(assistant)
         url = reverse('workspace_submit_patient_details', args=[self.anand.pk])
         capture = self.client.get(url)
         self.assertContains(capture, 'Dr. Synthetic')
@@ -607,7 +702,7 @@ class HospitalWorkspaceTests(TestCase):
         photo = Photo.objects.get(drive_connection=drive)
         self.assertEqual(photo.visit.patient.hospital, self.anand)
         self.assertEqual(photo.visit.treating_doctor, clinician)
-        self.assertEqual(photo.visit.submitted_by, intern)
+        self.assertEqual(photo.visit.submitted_by, assistant)
         save.assert_called_once()
         rotation.revoked_at = timezone.now()
         rotation.save(update_fields=['revoked_at'])

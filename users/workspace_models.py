@@ -51,7 +51,7 @@ class HospitalMembership(models.Model):
         OWNER = 'owner', 'Hospital administrator'
         MANAGER = 'manager', 'Hospital access manager'
         DOCTOR = 'doctor', 'Doctor'
-        INTERN = 'intern', 'Intern'
+        ASSISTANT = 'assistant', 'Assistant'
 
     hospital = models.ForeignKey(Hospital, on_delete=models.PROTECT, related_name='memberships')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
@@ -117,8 +117,8 @@ class HospitalEvent(models.Model):
 class HospitalAssignment(models.Model):
     event = models.ForeignKey(HospitalEvent, on_delete=models.PROTECT)
     doctor = models.ForeignKey(HospitalMembership, on_delete=models.PROTECT, related_name='doctor_assignments')
-    intern = models.ForeignKey(HospitalMembership, on_delete=models.PROTECT, null=True, blank=True,
-                              related_name='intern_assignments')
+    assistant = models.ForeignKey(HospitalMembership, on_delete=models.PROTECT, null=True, blank=True,
+                              related_name='assistant_assignments')
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True, blank=True)

@@ -21,5 +21,5 @@ def folder_words(value):
     value = unicodedata.normalize('NFC', str(value)).strip()
     value = re.sub(r'[^\w-]+', '-', value, flags=re.UNICODE).strip('-_')
     if len(value) > 200:
-        raise ValidationError('Patient names, intern names and visit reasons must be at most 200 characters.')
+        raise ValidationError('Patient names, assistant names and visit reasons must be at most 200 characters.')
     return value or 'Unspecified'

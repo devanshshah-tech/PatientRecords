@@ -1,6 +1,5 @@
 {% extends 'base_entrance.html' %}
 {% load socialaccount %}
-{% block title %}Patient Records{% endblock %}
 {% block branding %}{% if not platform_status %}{{ block.super }}{% endif %}{% endblock %}
 {% block content %}
 <section class="card">
@@ -8,9 +7,9 @@
     <h1>Platform administration</h1>
   {% else %}
     <p class="eyebrow">Clinical documentation</p>
-    <h1>Patient Records</h1>
-    <p>Clinical documentation for teaching and follow-up in your hospital workspace.</p>
-    <p>Invited interns record patient visits, propose a diagnosis and capture clinical photographs with patient consent. Authorized doctors review the proposed diagnosis with interns and compare photographs across follow-up visits.</p>
+    <h1>{{ app_name }}</h1>
+    <p>Clinical documentation for teaching and follow-up at participating hospitals.</p>
+    <p>Invited assistants record patient visits, propose a diagnosis and capture clinical photographs with patient consent. Authorized doctors review the proposed diagnosis with assistants and compare photographs across follow-up visits.</p>
     <p>Clinical records are restricted to authorized staff. Patients and members of the public cannot browse photographs through this website. <a href="{% url 'privacy_policy' %}">Read our privacy policy</a>.</p>
   {% endif %}
   {% if not user.is_authenticated %}
@@ -32,14 +31,30 @@
       {% endif %}
       {% if not platform_status %}
         {% if can_submit %}<a class="button" href="{% url 'submit_patient_details' %}">New patient visit</a>{% endif %}
-        {% if can_review %}<a class="button secondary" href="{% url 'recent_visits' %}">Recent visits</a><a class="button" href="{% url 'doctor_search' %}">Find records and compare photos</a>{% endif %}
-        {% if user.is_staff and perms.users.change_internaccess and not doctor_only %}
+        {% if can_review and not personal_hospitals %}<a class="button secondary" href="{% url 'recent_visits' %}">Recent visits</a><a class="button" href="{% url 'doctor_search' %}">Find records and compare photos</a>{% endif %}
+        {% if user.is_staff and perms.users.change_assistantaccess and not doctor_only %}
           <a class="button secondary" href="{% url 'admin:index' %}">Manage access</a>
         {% elif manage_hospital_access %}
           <a class="button secondary" href="{% url 'hospital_staff' hospital.pk %}">Manage access</a>
         {% endif %}
       {% endif %}
     </div>
+    {% for personal_hospital in personal_hospitals %}
+      <h2>My visits &middot; {{ personal_hospital.name }}</h2>
+      <div class="actions">
+        <a class="button secondary" href="{% url 'personal_recent_visits' personal_hospital.pk %}">Recent visits</a>
+        <a class="button" href="{% url 'personal_doctor_search' personal_hospital.pk %}">Find records and compare photos</a>
+      </div>
+    {% endfor %}
+    {% if can_review and personal_hospitals %}
+      <details>
+        <summary>Original records</summary>
+        <div class="actions">
+          <a class="button secondary" href="{% url 'recent_visits' %}">Recent visits</a>
+          <a class="button" href="{% url 'doctor_search' %}">Find records and compare photos</a>
+        </div>
+      </details>
+    {% endif %}
     {% if not can_submit and not can_review and not workspace_role and not platform_status %}<p class="notice">Your access is not active. Ask your administrator to check your invitation or expiry date.</p>{% endif %}
     <form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="secondary">Sign out</button></form>
   {% endif %}

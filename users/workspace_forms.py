@@ -32,7 +32,7 @@ class PlatformInvitationForm(forms.Form):
 class InvitationForm(forms.Form):
     email = forms.EmailField(label='Google email')
     role = forms.ChoiceField(choices=[
-        (role, role.label) for role in (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.INTERN)])
+        (role, role.label) for role in (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.ASSISTANT)])
 
 
 class MembershipForm(forms.ModelForm):
@@ -45,7 +45,7 @@ class MembershipForm(forms.ModelForm):
     def __init__(self, *args, is_owner, is_self=False, **kwargs):
         super().__init__(*args, **kwargs)
         current_role = self.instance.role
-        staff_roles = (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.INTERN)
+        staff_roles = (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.ASSISTANT)
         self.fields['role'].choices = [(role, role.label) for role in HospitalMembership.Role
                                        if role in staff_roles or role == current_role]
         if current_role not in staff_roles:
@@ -60,8 +60,8 @@ class MembershipForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
-        if data.get('role') == HospitalMembership.Role.INTERN and (data.get('can_treat') or data.get('review_all')):
-            raise forms.ValidationError('Interns cannot treat patients or review clinical records.')
+        if data.get('role') == HospitalMembership.Role.ASSISTANT and (data.get('can_treat') or data.get('review_all')):
+            raise forms.ValidationError('Assistants cannot treat patients or review clinical records.')
         return data
 
 
@@ -73,7 +73,7 @@ class HospitalSettingsForm(forms.ModelForm):
         model = Hospital
         fields = ('name', 'time_zone', 'default_doctor')
         labels = {'default_doctor': 'Default treating doctor'}
-        help_texts = {'default_doctor': 'Preselected for an intern when that doctor has one active assignment for them.'}
+        help_texts = {'default_doctor': 'Preselected for an assistant when that doctor has one active assignment for them.'}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -129,7 +129,7 @@ class EventForm(forms.ModelForm):
 class AssignmentForm(forms.ModelForm):
     class Meta:
         model = HospitalAssignment
-        fields = ('event', 'doctor', 'intern', 'starts_at', 'ends_at')
+        fields = ('event', 'doctor', 'assistant', 'starts_at', 'ends_at')
         widgets = {key: forms.DateTimeInput(attrs={'type': 'datetime-local'})
                    for key in ('starts_at', 'ends_at')}
 
@@ -138,7 +138,7 @@ class AssignmentForm(forms.ModelForm):
         members = hospital.memberships.filter(active=True, user__is_active=True).select_related('user')
         self.fields['event'].queryset = hospital.events.filter(archived=False).order_by('name')
         self.fields['doctor'].queryset = members.filter(can_treat=True)
-        self.fields['intern'].queryset = members.filter(role=HospitalMembership.Role.INTERN)
+        self.fields['assistant'].queryset = members.filter(role=HospitalMembership.Role.ASSISTANT)
 
     def clean(self):
         data = super().clean()
@@ -156,10 +156,10 @@ class TreatingDoctorChoice(forms.ModelChoiceField):
 class AnandCaptureForm(PatientDetailsForm):
     treating_doctor = TreatingDoctorChoice(queryset=HospitalMembership.objects.none(), label='Treating doctor')
 
-    def __init__(self, data=None, *, hospital, user):
+    def __init__(self, data=None, *, hospital, user, member=None):
         doctors = treating_doctors(hospital).select_related('user').order_by(
             'clinical_name', 'user__first_name', 'user__last_name', 'pk')
-        default = hospital.default_doctor_id
+        default = member.pk if member and member.role == HospitalMembership.Role.DOCTOR else hospital.default_doctor_id
         if default and not doctors.filter(pk=default).exists():
             default = None
         if data is not None and 'treating_doctor' not in data and default:
@@ -169,7 +169,7 @@ class AnandCaptureForm(PatientDetailsForm):
         self.fields['treating_doctor'].queryset = doctors
         self.order_fields(['treating_doctor'])
         tf_doctor = hospital.legacy_tf_doctor_id
-        self.tf_doctor_id = (tf_doctor if not can_review(user) and tf_doctor
+        self.tf_doctor_id = (tf_doctor if not member and not can_review(user) and tf_doctor
                              and doctors.filter(pk=tf_doctor).exists() else None)
         self.show_tf_option = (self.tf_doctor_id is not None and
                                str(self['treating_doctor'].value()) == str(self.tf_doctor_id))
@@ -197,15 +197,19 @@ class HospitalCaptureForm(PatientDetailsForm):
             defaults = list(assignments.filter(doctor_id=default_id).values_list('pk', flat=True)[:2])
             if len(defaults) == 1:
                 self.initial['assignment'] = defaults[0]
-        self.order_fields(['assignment'])
         if member.can_treat:
-            for field in ('name_of_intern', 'roll_number', 'academic_year'):
+            for field in ('name_of_assistant', 'roll_number', 'academic_year'):
                 self.fields.pop(field)
             if original_capture or not assignments.exists():
                 self.fields.pop('assignment')
+                self.fields['treating_doctor'] = TreatingDoctorChoice(
+                    queryset=treating_doctors(member.hospital).filter(pk=member.pk).select_related('user'),
+                    label='Treating doctor', initial=member.pk, disabled=True,
+                )
             else:
                 self.fields['assignment'].required = False
                 self.fields['assignment'].empty_label = 'Regular visit'
+        self.order_fields(['assignment', 'treating_doctor'])
 
 
 class VisitShareForm(forms.Form):

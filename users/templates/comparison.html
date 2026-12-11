@@ -4,7 +4,7 @@
 {% block title %}Compare patient photographs{% endblock %}
 {% block content %}
 <section class="card">
-  <p class="eyebrow">Doctor workspace</p><h1>Compare visits</h1>
+  <p class="eyebrow">{% if personal_review %}My visits &middot; {{ hospital.name }}{% else %}Doctor workspace{% endif %}</p><h1>Compare visits</h1>
   <div class="actions">
     {% if return_recent_url %}<a class="button secondary" href="{{ return_recent_url }}">Back to recent visits</a>{% endif %}
     {% if return_visit_url %}

@@ -128,7 +128,7 @@ def save_submission(user, details, photos, *, membership=None):
                 else:
                     raise ValidationError('Your rotation has ended or been revoked.')
                 if membership.can_treat:
-                    details['name_of_intern'] = ''
+                    details['name_of_assistant'] = ''
             else:
                 if not can_submit(user):
                     raise ValidationError('Your access has expired or been revoked.')

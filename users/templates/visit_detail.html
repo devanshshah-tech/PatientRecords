@@ -1,5 +1,5 @@
 {% extends 'base_entrance.html' %}
-{% block title %}Visit details | Anand Hospital{% endblock %}
+{% block title %}Visit details | {{ app_name }}{% endblock %}
 {% block content %}
 <section class="card">
   <p class="eyebrow">Doctor workspace · Single visit</p>
@@ -30,7 +30,7 @@
     <h3>Submitted at {{ submission.created_at|date:'H:i T' }}</h3>
     <p>Age at visit: {{ submission.details.age }} &middot; Case year: {{ submission.case_year }}</p>
     <p>Diagnosis: {{ submission.details.diagnosis }}</p>
-    {% if hospital %}<p>Submitted by: {{ submission.submitted_by.get_full_name|default:submission.submitted_by.email }}</p>{% else %}<p>Intern: {{ submission.details.name_of_intern|default:"Not recorded" }}</p>{% endif %}
+    {% if hospital %}<p>Submitted by: {{ submission.submitted_by.get_full_name|default:submission.submitted_by.email }}</p>{% else %}<p>Assistant: {{ submission.details.name_of_assistant|default:"Not recorded" }}</p>{% endif %}
     <div class="gallery">
       {% for photo in submission.photos.all %}
         {% include 'photo_thumbnail.html' with photo=photo visit=visit photo_timestamp=submission.created_at %}

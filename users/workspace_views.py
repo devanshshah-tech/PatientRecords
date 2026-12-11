@@ -340,8 +340,8 @@ def hospital_staff(request, hospital_id):
     staff = hospital.memberships.select_related('user').order_by('user__email')
     invites = HospitalInvitation.pending().filter(hospital=hospital).order_by('email')
     if not owner:
-        staff = staff.filter(role__in=(ROLES.DOCTOR, ROLES.INTERN))
-        invites = invites.filter(role__in=(ROLES.DOCTOR, ROLES.INTERN))
+        staff = staff.filter(role__in=(ROLES.DOCTOR, ROLES.ASSISTANT))
+        invites = invites.filter(role__in=(ROLES.DOCTOR, ROLES.ASSISTANT))
     return render(request, 'workspaces/staff.html', {
         'hospital': hospital, 'form': form, 'staff': staff, 'invitations': invites,
     })
@@ -358,7 +358,7 @@ def revoke_hospital_invitation(request, hospital_id, invitation_id):
         actor = staff_member(request, hospital_id)
         invites = HospitalInvitation.pending().filter(hospital=actor.hospital)
         if actor.role != ROLES.OWNER:
-            invites = invites.filter(role__in=(ROLES.DOCTOR, ROLES.INTERN))
+            invites = invites.filter(role__in=(ROLES.DOCTOR, ROLES.ASSISTANT))
         invite = get_object_or_404(invites.select_for_update(of=('self',)), pk=invitation_id)
         invite.revoked_at = timezone.now()
         invite.save(update_fields=['revoked_at'])
@@ -377,10 +377,10 @@ def hospital_staff_edit(request, hospital_id, member_id):
         owner = staff_member(request, hospital_id).role == ROLES.OWNER
         staff = hospital.memberships.all()
         if not owner:
-            staff = staff.filter(role__in=(ROLES.DOCTOR, ROLES.INTERN))
+            staff = staff.filter(role__in=(ROLES.DOCTOR, ROLES.ASSISTANT))
         member = get_object_or_404(staff, pk=member_id)
         delete_url = (reverse('hospital_staff_delete', args=[hospital_id, member.pk])
-                      if not member.active and member.role in (ROLES.DOCTOR, ROLES.INTERN) else '')
+                      if not member.active and member.role in (ROLES.DOCTOR, ROLES.ASSISTANT) else '')
         was_owner = member.active and member.role == ROLES.OWNER
         form = MembershipForm(request.POST or None, instance=member, is_owner=owner,
                               is_self=member.user_id == request.user.pk)
@@ -409,7 +409,7 @@ def hospital_staff_delete(request, hospital_id, member_id):
         hospital = Hospital.objects.select_for_update().defer('logo').get(pk=hospital_id)
         staff_member(request, hospital_id)
         member = get_object_or_404(hospital.memberships.select_related('user'),
-                                   pk=member_id, active=False, role__in=(ROLES.DOCTOR, ROLES.INTERN))
+                                   pk=member_id, active=False, role__in=(ROLES.DOCTOR, ROLES.ASSISTANT))
         if request.method == 'GET':
             return render(request, 'workspaces/staff_delete.html', {'hospital': hospital, 'member': member})
         email = member.user.email
@@ -419,7 +419,7 @@ def hospital_staff_delete(request, hospital_id, member_id):
             return render(request, 'workspaces/staff_delete.html',
                           {'hospital': hospital, 'member': member, 'has_history': True}, status=409)
         hospital.invitations.filter(email__iexact=email, accepted_by__isnull=True, revoked_at__isnull=True,
-                                    role__in=(ROLES.DOCTOR, ROLES.INTERN)).update(revoked_at=timezone.now())
+                                    role__in=(ROLES.DOCTOR, ROLES.ASSISTANT)).update(revoked_at=timezone.now())
         audit(request, 'hospital_staff_deleted', hospital, member_id)
     messages.success(request, 'Staff membership deleted.')
     return redirect('hospital_staff', hospital_id=hospital_id)
@@ -434,7 +434,7 @@ def hospital_events(request, hospital_id):
     return render(request, 'workspaces/events.html', {'hospital': hospital,
         'events': hospital.events.select_related('site').order_by('archived', 'name'),
         'assignments': HospitalAssignment.objects.filter(event__hospital=hospital).select_related(
-            'event', 'doctor__user', 'intern__user').order_by('-starts_at')})
+            'event', 'doctor__user', 'assistant__user').order_by('-starts_at')})
 
 
 def save_hospital_event_form(request, hospital_id, form_class, title, *, scoped=False):
@@ -485,7 +485,7 @@ def edit_hospital_event(request, hospital_id, event_id):
 @login_required
 @require_http_methods(['GET', 'POST'])
 def add_hospital_assignment(request, hospital_id):
-    return save_hospital_event_form(request, hospital_id, AssignmentForm, 'Assign a doctor or intern', scoped=True)
+    return save_hospital_event_form(request, hospital_id, AssignmentForm, 'Assign a doctor or assistant', scoped=True)
 
 
 @login_required

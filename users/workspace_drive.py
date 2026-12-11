@@ -148,7 +148,7 @@ def private_root(storage, session, hospital_id, previous_root):
         if len(matches) > 1 or result.get('nextPageToken'):
             raise DriveStorageError('Duplicate hospital folders require review.', diagnostic_code='duplicate_folders')
         root = storage._id(matches[0]['id']) if matches else storage._create(session, {
-            'name': 'Patient Records', 'mimeType': 'application/vnd.google-apps.folder',
+            'name': settings.APP_NAME, 'mimeType': 'application/vnd.google-apps.folder',
             'parents': ['root'], 'appProperties': {'hospital_root': marker},
         })
 
