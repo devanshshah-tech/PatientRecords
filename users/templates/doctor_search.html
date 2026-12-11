@@ -2,7 +2,7 @@
 {% load clinical_urls %}
 {% block title %}Find patient records{% endblock %}
 {% block content %}
-<section class="card"><p class="eyebrow">Doctor workspace</p><h1>Find patient records</h1>
+<section class="card"><p class="eyebrow">{% if personal_review %}My visits &middot; {{ hospital.name }}{% else %}Doctor workspace{% endif %}</p><h1>Find patient records</h1>
   <a class="button secondary" href="{{ home_url }}">Back to home</a>
   <p>Search using a UHID / Case No., patient name, Aadhar/ABHA ID, case year or diagnosis. IDs and case years match exactly; names and diagnoses accept partial text. Searches are combined.</p>
   <form method="post">{% csrf_token %}{{ form.as_p }}<button>Search records</button></form>
@@ -20,7 +20,7 @@
     {% for visit in group.visits %}<article class="photo-card">
     <h3>Visit {{ visit.visit_number }} · {{ visit.created_at|date:'d M Y, H:i' }}</h3>
     <p>{{ visit.created_at|date:'d M Y, H:i' }} · Age at visit: {{ visit.details.age }}{% if visit.details.opd_number %} · Aadhar/ABHA ID: {{ visit.details.opd_number }}{% endif %} · Case year: {{ visit.details.case_year }}<br>{{ visit.details.diagnosis }}</p>
-    <p>Intern: {{ visit.details.name_of_intern|default:"Not recorded" }}</p>
+    <p>Assistant: {{ visit.details.name_of_assistant|default:"Not recorded" }}</p>
     <form method="post" action="{% clinical_url 'visit_detail' hospital visit.pk %}">
       {% csrf_token %}
       {% for field in comparison_search_form %}{{ field.as_hidden }}{% endfor %}

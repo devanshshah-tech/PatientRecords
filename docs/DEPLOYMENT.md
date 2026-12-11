@@ -10,7 +10,7 @@ Provider confirmation is required for Python 3.12 virtual environments, dependen
 
 Plesk's current [Python extension](https://www.plesk.com/extensions/python/) lists platform `unix`; do not assume that it enables Django on this Windows subscription. Windows deployment requires a provider-supported Python integration or administrator-managed service/proxy arrangement.
 
-Use an existing clinic-controlled external email address for setup/operations contact for now. Neither submissions nor manually entered intern invitations need SMTP. A domain mailbox can be added later for non-clinical notifications, after SMTP settings and delivery are tested; the 100 MB mailbox must never become a patient archive.
+Use an existing clinic-controlled external email address for setup/operations contact for now. Neither submissions nor manually entered assistant invitations need SMTP. A domain mailbox can be added later for non-clinical notifications, after SMTP settings and delivery are tested; the 100 MB mailbox must never become a patient archive.
 
 Production domain settings:
 
@@ -65,7 +65,7 @@ Install `requirements.lock`, then back up any preexisting database before runnin
 .venv\Scripts\python.exe manage.py check --deploy --fail-level WARNING
 ```
 
-Google OAuth must use the exact production callback `https://YOUR-DOMAIN/accounts/google/login/callback/`. Set the Django Site domain/name for site 1. Add intern grants and doctor permissions through admin. Configure MFA for Google accounts and the admin access path before launch; app-enforced admin MFA is still outstanding. Rate-limit login, uploads and photo delivery at the reverse proxy; select thresholds during pilot/load testing.
+Google OAuth must use the exact production callback `https://YOUR-DOMAIN/accounts/google/login/callback/`. Set the Django Site domain/name for site 1. Add assistant grants and doctor permissions through admin. Configure MFA for Google accounts and the admin access path before launch; app-enforced admin MFA is still outstanding. Rate-limit login, uploads and photo delivery at the reverse proxy; select thresholds during pilot/load testing.
 
 ## Release gates
 

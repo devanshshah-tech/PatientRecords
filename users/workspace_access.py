@@ -168,13 +168,13 @@ def can_review_hospital_visits(member):
     return member.can_treat or (can_manage_staff(member) and member.review_all)
 
 
-def allowed_visits(member):
+def allowed_visits(member, *, personal=False):
     if uses_original_anand_capture(member.hospital):
         visits = Visit.objects.filter(patient__hospital__isnull=True, patient__location=ANAND,
                                       treating_doctor__hospital_id=member.hospital_id)
     else:
         visits = Visit.objects.filter(patient__hospital_id=member.hospital_id)
-    if can_manage_staff(member) and member.review_all:
+    if not personal and can_manage_staff(member) and member.review_all:
         return visits
     if not member.can_treat:
         return visits.none()
@@ -197,12 +197,12 @@ def capture_assignments(member, now=None):
         revoked_at__isnull=True)
     if member.can_treat:
         return assignments.filter(doctor=member)
-    if member.role == HospitalMembership.Role.INTERN:
-        return assignments.filter(intern=member)
+    if member.role == HospitalMembership.Role.ASSISTANT:
+        return assignments.filter(assistant=member)
     return assignments.none()
 
 
 def treating_doctors(hospital):
     return hospital.memberships.filter(
         active=True, user__is_active=True, hospital__active=True, can_treat=True,
-    ).exclude(role=HospitalMembership.Role.INTERN)
+    ).exclude(role=HospitalMembership.Role.ASSISTANT)

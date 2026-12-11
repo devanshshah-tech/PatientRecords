@@ -46,7 +46,7 @@ class PatientDetailsForm(forms.Form):
     gender = forms.ChoiceField(label='Gender', choices=[('M', 'Male'), ('F', 'Female'), ('O', 'Other')])
     diagnosis = forms.CharField(label='Visit reason / diagnosis', max_length=200)
     peripheral_opd = forms.CharField(label='Peripheral OPD Name', required=False)
-    name_of_intern = forms.CharField(label='Name of Intern', max_length=200)
+    name_of_assistant = forms.CharField(label='Name of Assistant', max_length=200)
     academic_year = forms.ChoiceField(label="Academic Year", choices=academic_year_choices, initial=default_academic_year, required=False)
     roll_number = forms.CharField(label='Roll Number', max_length=100)
     consent_confirmed = forms.BooleanField(label='I have obtained the patient’s consent for clinical photographs and storage.')
@@ -62,6 +62,12 @@ class PatientDetailsForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # A capture page opened before the terminology release can still be submitted.
+        assistant_field = self.add_prefix('name_of_assistant')
+        old_field = self.add_prefix('name_of_intern')
+        if 'name_of_assistant' in self.fields and assistant_field not in self.data and old_field in self.data:
+            self.data = self.data.copy()
+            self.data[assistant_field] = self.data[old_field]
         for field_name, field in self.fields.items():
             if field.required:
                 field.label = mark_safe(f"{field.label} <span class='required-marker'>*</span>")

@@ -12,7 +12,7 @@ def display_name(user):
 def display_role(user):
     if can_review(user):
         return 'Doctor/Admin'
-    return 'Intern' if can_submit(user) else 'Access inactive'
+    return 'Assistant' if can_submit(user) else 'Access inactive'
 
 
 def user_display(user):

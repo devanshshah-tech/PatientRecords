@@ -24,7 +24,7 @@ from .models import Patient, Photo, AuditEvent, Visit, Hospital, HospitalDriveCo
 from .services import compress_photos, open_photo, photo_thumbnail, save_submission
 from .workspace_access import (
     active_memberships, allowed_visits, can_manage_staff, can_review_hospital_visits, capture_assignments, clinical_membership,
-    platform_selected_hospital, platform_status,
+    has_workspace_mfa, platform_selected_hospital, platform_status,
     uses_original_anand_capture, workspace_display_role,
 )
 from .workspace_forms import AnandCaptureForm, HospitalCaptureForm
@@ -77,6 +77,7 @@ def index(request):
     hospital = None
     doctor_only = False
     manage_hospital_access = False
+    personal_hospitals = []
     if request.user.is_authenticated:
         platform = platform_status(request)
         workspace_role = workspace_display_role(request)
@@ -86,7 +87,15 @@ def index(request):
             role = workspace_role or display_role(request.user)
             doctor_only = workspace_role == HospitalMembership.Role.DOCTOR.label
             if workspace_role:
-                memberships = list(active_memberships(request).select_related('hospital')[:2])
+                memberships = active_memberships(request).select_related('hospital')
+                personal_memberships = memberships.filter(can_treat=True, pk=F('hospital__default_doctor_id'))
+                if has_workspace_mfa(request):
+                    personal_hospitals = [
+                        member.hospital for member in personal_memberships.defer('hospital__logo').order_by('hospital__name')
+                        if can_manage_staff(member) and (
+                            settings.HOSPITAL_WORKSPACES_ENABLED or uses_original_anand_capture(member.hospital))
+                    ]
+                memberships = list(memberships[:2])
                 if len(memberships) == 1:
                     member = memberships[0]
                     hospital = member.hospital
@@ -95,39 +104,40 @@ def index(request):
                         return redirect('hospital_home', hospital_id=hospital.pk)
     return render(request, 'index.html', {'can_submit': submit, 'can_review': review, 'platform_status': platform,
         'workspace_role': workspace_role, 'hospital': hospital, 'doctor_only': doctor_only,
-        'manage_hospital_access': manage_hospital_access,
+        'manage_hospital_access': manage_hospital_access, 'personal_hospitals': personal_hospitals,
         'display_name': display_name(request.user) if request.user.is_authenticated else '',
         'display_role': role})
 
 
-def review_scope(request, hospital_id):
+def review_scope(request, hospital_id, *, personal=False):
     if hospital_id is None:
         if not can_review(request.user):
             raise PermissionDenied
         return None, Visit.objects.filter(patient__hospital__isnull=True)
-    if settings.HOSPITAL_WORKSPACES_ENABLED:
+    if settings.HOSPITAL_WORKSPACES_ENABLED and not personal:
         hospital = platform_selected_hospital(request, hospital_id)
         if hospital is not None:
             return hospital, Visit.objects.filter(patient__hospital=hospital)
     member = clinical_membership(request, hospital_id)
-    if not can_review_hospital_visits(member):
+    if not (member.can_treat if personal else can_review_hospital_visits(member)):
         raise PermissionDenied
-    return member.hospital, allowed_visits(member)
+    return member.hospital, allowed_visits(member, personal=personal)
 
 
-def clinical_navigation(hospital):
+def clinical_navigation(hospital, *, personal=False):
     params = [hospital.pk] if hospital else None
-    prefix = 'workspace_' if hospital else ''
-    return {'hospital': hospital, 'home_url': reverse('hospital_home' if hospital else 'index', args=params),
+    prefix = 'personal_' if personal else 'workspace_' if hospital else ''
+    return {'hospital': hospital, 'personal_review': personal,
+        'home_url': reverse('hospital_home', args=params) if hospital and not personal else reverse('index'),
+        'capture_url': reverse('workspace_submit_patient_details' if hospital else 'submit_patient_details', args=params),
         **{key + '_url': reverse(prefix + name, args=params)
-        for key, name in [('search', 'doctor_search'), ('compare', 'comparison'), ('recent', 'recent_visits'),
-                          ('capture', 'submit_patient_details')]}}
+        for key, name in [('search', 'doctor_search'), ('compare', 'comparison'), ('recent', 'recent_visits')]}}
 
 
 @login_required
 @require_http_methods(['GET', 'POST'])
-def doctor_search(request, hospital_id=None):
-    hospital, scope = review_scope(request, hospital_id)
+def doctor_search(request, hospital_id=None, personal=False):
+    hospital, scope = review_scope(request, hospital_id, personal=personal)
     form_class = HospitalDoctorSearchForm if hospital else DoctorSearchForm
     form = form_class(request.POST if request.method == 'POST' else None)
     visits = []
@@ -154,7 +164,7 @@ def doctor_search(request, hospital_id=None):
     with timezone.override(hospital.time_zone if hospital else 'Asia/Kolkata'):
         return render(request, 'doctor_search.html', {'form': form, 'visits': visits,
             'patient_groups': list(groups.values()), 'searched': searched, 'comparison_search_form': comparison_search_form,
-            **clinical_navigation(hospital)})
+            **clinical_navigation(hospital, personal=personal)})
 
 
 def search_return_context(request, hospital=None):
@@ -192,14 +202,14 @@ def recent_return_context(data, recent_url, clinic_zone):
             'recent_return_fields': {'recent': '1', **fields}}
 
 
-def comparison_return_context(data, hospital, scope, recent_url, clinic_zone):
+def comparison_return_context(data, hospital, scope, recent_url, clinic_zone, *, personal=False):
     try:
         visit_id = int(data.get('return_visit', ''))
     except ValueError:
         return {}
     if not scope.filter(pk=visit_id).exists():
         return {}
-    visit_url = (reverse('workspace_visit_detail', args=[hospital.pk, visit_id])
+    visit_url = (reverse('personal_visit_detail' if personal else 'workspace_visit_detail', args=[hospital.pk, visit_id])
                  if hospital else reverse('visit_detail', args=[visit_id]))
     recent = recent_return_context(data, recent_url, clinic_zone)
     if recent:
@@ -210,8 +220,8 @@ def comparison_return_context(data, hospital, scope, recent_url, clinic_zone):
 @login_required
 @require_GET
 @never_cache
-def recent_visits(request, hospital_id=None):
-    hospital, scope = review_scope(request, hospital_id)
+def recent_visits(request, hospital_id=None, personal=False):
+    hospital, scope = review_scope(request, hospital_id, personal=personal)
     clinic_zone = ZoneInfo(hospital.time_zone if hospital else 'Asia/Kolkata')
     form = recent_dates(request.GET if 'start_date' in request.GET or 'end_date' in request.GET else None, clinic_zone)
     page = None
@@ -227,13 +237,13 @@ def recent_visits(request, hospital_id=None):
         AuditEvent.objects.create(actor=request.user, hospital=hospital, action='recent_visits', object_id='')
     with timezone.override(clinic_zone):
         return render(request, 'recent_visits.html', {'form': form, 'page': page, 'date_query': date_query,
-            **clinical_navigation(hospital)})
+            **clinical_navigation(hospital, personal=personal)})
 
 
 @login_required
 @require_http_methods(['GET', 'POST'])
-def visit_detail(request, visit_id, hospital_id=None):
-    hospital, scope = review_scope(request, hospital_id)
+def visit_detail(request, visit_id, hospital_id=None, personal=False):
+    hospital, scope = review_scope(request, hospital_id, personal=personal)
     visit = get_object_or_404(scope.select_related('patient', 'event', 'treating_doctor__user'), pk=visit_id)
     clinic_zone = ZoneInfo(hospital.time_zone if hospital else 'Asia/Kolkata')
     day = timezone.localdate(visit.created_at, clinic_zone)
@@ -247,7 +257,7 @@ def visit_detail(request, visit_id, hospital_id=None):
                 Prefetch('photos', queryset=Photo.objects.defer('thumbnail'))))
     first = submissions[0]
     AuditEvent.objects.create(actor=request.user, hospital=hospital, action='visit_view', object_id=str(visit.pk))
-    navigation = clinical_navigation(hospital)
+    navigation = clinical_navigation(hospital, personal=personal)
     recent = recent_return_context(request.GET, navigation['recent_url'], clinic_zone)
     navigation['recent_url'] = recent.get('return_recent_url', '')
     can_share = bool(hospital and visit.treating_doctor_id and active_memberships(request).filter(
@@ -271,7 +281,11 @@ def submit_patient_details(request, hospital_id=None):
         form = HospitalCaptureForm(post, member=member, original_capture=original_capture)
     else:
         anand = Hospital.objects.defer('logo').filter(legacy_capture_location=ANAND).first()
-        form = AnandCaptureForm(post, hospital=anand, user=request.user) if anand else PatientDetailsForm(post)
+        if anand:
+            clinician = active_memberships(request).filter(hospital=anand, can_treat=True).first()
+            form = AnandCaptureForm(post, hospital=anand, user=request.user, member=clinician)
+        else:
+            form = PatientDetailsForm(post)
     if request.method == 'POST' and form.is_valid():
         try:
             photos = compress_photos(request.FILES.getlist('patient_images'))
@@ -317,8 +331,8 @@ def submission_success(request, submission_id, hospital_id=None):
 
 @login_required
 @require_http_methods(['GET', 'POST'])
-def comparison(request, hospital_id=None):
-    hospital, scope = review_scope(request, hospital_id)
+def comparison(request, hospital_id=None, personal=False):
+    hospital, scope = review_scope(request, hospital_id, personal=personal)
     clinic_zone = ZoneInfo(hospital.time_zone if hospital else 'Asia/Kolkata')
     patient = None
     selected = []
@@ -350,8 +364,9 @@ def comparison(request, hospital_id=None):
                         selected = []
                         comparison_error = 'Both photographs must belong to this patient.'
             AuditEvent.objects.create(actor=request.user, hospital=hospital, action='comparison', object_id=str(patient.pk))
-    navigation = clinical_navigation(hospital)
-    return_links = comparison_return_context(request.POST, hospital, scope, navigation['recent_url'], clinic_zone)
+    navigation = clinical_navigation(hospital, personal=personal)
+    return_links = comparison_return_context(
+        request.POST, hospital, scope, navigation['recent_url'], clinic_zone, personal=personal)
     with timezone.override(clinic_zone):
         return render(request, 'comparison.html', {'patient': patient, 'photos': photos, 'selected': selected,
             'searched': searched, 'comparison_error': comparison_error, 'lookup_form': lookup_form,
@@ -360,8 +375,8 @@ def comparison(request, hospital_id=None):
 
 @login_required
 @require_http_methods(['GET'])
-def private_photo(request, photo_id, thumbnail=False, hospital_id=None):
-    hospital, scope = review_scope(request, hospital_id)
+def private_photo(request, photo_id, thumbnail=False, hospital_id=None, personal=False):
+    hospital, scope = review_scope(request, hospital_id, personal=personal)
     photos = Photo.objects.select_related('visit__patient')
     if not thumbnail:
         photos = photos.defer('thumbnail')

@@ -20,27 +20,33 @@ def one_year_from_now():
         return now.replace(year=now.year + 1, day=28)
 
 
-def current_intern_batch():
+def current_assistant_batch():
     today = timezone.localdate()
     start = today.year if today.month >= 4 else today.year - 1
     return f'{start}-{start + 1}'
 
 
-def validate_intern_batch(value):
+def validate_assistant_batch(value):
     if not re.fullmatch(r'[0-9]{4}-[0-9]{4}', value or '') or int(value[5:]) != int(value[:4]) + 1:
         raise ValidationError('Enter consecutive batch years, for example 2026-2027.')
 
 
-class InternAccess(models.Model):
+# Migration 0004 imports these historical callables.
+current_intern_batch = current_assistant_batch
+validate_intern_batch = validate_assistant_batch
+
+
+class AssistantAccess(models.Model):
     email = models.EmailField(unique=True)
-    batch = models.CharField(max_length=9, default=current_intern_batch, validators=[validate_intern_batch], db_index=True)
+    batch = models.CharField(max_length=9, default=current_assistant_batch, validators=[validate_assistant_batch], db_index=True)
     starts_at = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField(default=one_year_from_now)
     revoked = models.BooleanField(default=False)
     reason = models.TextField(help_text='Required reason for granting, extending or revoking access.')
 
     class Meta:
-        constraints = [models.UniqueConstraint(Lower('email'), name='unique_intern_email_casefold'),
+        verbose_name_plural = 'assistant access grants'
+        constraints = [models.UniqueConstraint(Lower('email'), name='unique_assistant_email_casefold'),
             models.CheckConstraint(condition=models.Q(expires_at__gt=models.F('starts_at')), name='access_expiry_after_start')]
 
     def save(self, *args, **kwargs):
@@ -91,7 +97,7 @@ class Visit(models.Model):
 def photo_path(instance, filename):
     if getattr(settings, 'PHOTO_STORAGE', 'filesystem') == 'drive':
         visit = instance.visit
-        folder = f'{visit.visit_number}_{folder_words(visit.details.get("diagnosis", ""))}_{folder_words(visit.details.get("name_of_intern", ""))}'
+        folder = f'{visit.visit_number}_{folder_words(visit.details.get("diagnosis", ""))}_{folder_words(visit.details.get("name_of_assistant", ""))}'
         return f'{visit.patient.location}/{visit.patient_folder_name}/{folder}/{uuid.uuid4().hex}.jpg'
     return f'photos/{uuid.uuid4().hex}.jpg'
 

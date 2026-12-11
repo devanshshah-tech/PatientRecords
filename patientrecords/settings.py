@@ -23,6 +23,7 @@ if render_hostname:
     ALLOWED_HOSTS.append(render_hostname)
     CSRF_TRUSTED_ORIGINS.append('https://' + render_hostname)
 SITE_ID = 1
+APP_NAME = 'PROGNOS'
 PREVIEW_MODE = os.getenv('PREVIEW_MODE', 'false').lower() == 'true'
 CLINICAL_UPLOADS_ENABLED = os.getenv('CLINICAL_UPLOADS_ENABLED', 'true').lower() == 'true'
 HOSPITAL_WORKSPACES_ENABLED = os.getenv('HOSPITAL_WORKSPACES_ENABLED', 'false').lower() == 'true'
@@ -97,11 +98,12 @@ ACCOUNT_EMAIL_VERIFICATION = 'none'
 ACCOUNT_REAUTHENTICATION_METHODS = ('mfa',)
 ACCOUNT_ADAPTER = 'users.adapters.ClosedAccountAdapter'
 ACCOUNT_USER_DISPLAY = 'users.identity.user_display'
+ACCOUNT_EMAIL_SUBJECT_PREFIX = f'[{APP_NAME}] '
 SOCIALACCOUNT_ADAPTER = 'users.adapters.InvitedSocialAdapter'
 # allauth MFA requires its account routes. The public login remains Google-only.
 SOCIALACCOUNT_ONLY = False
 MFA_ADAPTER = 'users.adapters.EncryptedMFAAdapter'
-MFA_TOTP_ISSUER = 'Patient Records'
+MFA_TOTP_ISSUER = APP_NAME
 MFA_RECOVERY_CODES_SHOW_ONCE = True
 SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
 SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False

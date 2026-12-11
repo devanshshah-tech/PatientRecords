@@ -8,7 +8,8 @@
         {% include 'theme_assets.html' %}
         <title>
             {% block head_title %}
-            {% endblock head_title %}
+                {% trans "Account" %}
+            {% endblock head_title %} | {{ app_name }}
         </title>
         {% block extra_head %}
         {% endblock extra_head %}

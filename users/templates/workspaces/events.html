@@ -23,7 +23,7 @@
   {% load tz %}
   {% timezone hospital.time_zone %}
   {% for assignment in assignments %}
-    <p>{{ assignment }}{% if assignment.intern %} &middot; {{ assignment.intern }}{% endif %}
+    <p>{{ assignment }}{% if assignment.assistant %} &middot; {{ assignment.assistant }}{% endif %}
       &middot; {{ assignment.starts_at|date:"d M Y, H:i" }} – {{ assignment.ends_at|date:"d M Y, H:i" }}</p>
     {% if not assignment.revoked_at %}
       <form method="post" action="{% url 'end_hospital_assignment' hospital.pk assignment.pk %}">

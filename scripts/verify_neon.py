@@ -65,7 +65,7 @@ def http_workflow(environment):
     from django.db import connection
     from allauth.account.models import EmailAddress
     from PIL import Image
-    from users.models import InternAccess, Patient, Visit
+    from users.models import AssistantAccess, Patient, Visit
 
     def account(username, doctor=False):
         user = get_user_model().objects.create_user(username, email=f'{username}@example.test')
@@ -73,7 +73,7 @@ def http_workflow(environment):
         if doctor:
             user.user_permissions.add(Permission.objects.get(codename='compare_patients'))
         else:
-            InternAccess.objects.create(email=user.email, reason='Synthetic end-to-end verification')
+            AssistantAccess.objects.create(email=user.email, reason='Synthetic end-to-end verification')
         session = SessionStore()
         session['_auth_user_id'] = str(user.pk)
         session['_auth_user_backend'] = 'django.contrib.auth.backends.ModelBackend'
@@ -81,7 +81,7 @@ def http_workflow(environment):
         session.save()
         return user, session.session_key
 
-    intern, intern_session = account('neon_synthetic_intern')
+    assistant, assistant_session = account('neon_synthetic_assistant')
     doctor, doctor_session = account('neon_synthetic_doctor', doctor=True)
     connection.close()
     with socket.socket() as probe:
@@ -126,8 +126,8 @@ def http_workflow(environment):
             raise RuntimeError('Waitress readiness timed out.')
         assert status == 200
         print('PASS running application: HTTP GET / returned 200', flush=True)
-        intern_browser, jar = browser(intern_session)
-        assert get(intern_browser, '/submit-patient-details/')[0] == 200
+        assistant_browser, jar = browser(assistant_session)
+        assert get(assistant_browser, '/submit-patient-details/')[0] == 200
         csrf = next(cookie.value for cookie in jar if cookie.name == 'csrftoken')
         image = BytesIO()
         Image.new('RGB', (64, 64), (100, 160, 190)).save(image, 'JPEG')
@@ -135,7 +135,7 @@ def http_workflow(environment):
         values = {'csrfmiddlewaretoken': csrf, 'submission_id': str(uuid.uuid4()), 'patient_id': '999991',
             'consent_confirmed': 'on', 'opd_number': 'SYNTHETIC-OPD', 'case_year': '2026',
             'name_of_patient': 'Synthetic verification only', 'age': '25', 'gender': 'O',
-            'diagnosis': 'Synthetic test condition', 'name_of_intern': 'Synthetic intern', 'roll_number': '1'}
+            'diagnosis': 'Synthetic test condition', 'name_of_assistant': 'Synthetic assistant', 'roll_number': '1'}
         body = BytesIO()
         for key, value in values.items():
             body.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode())
@@ -144,21 +144,21 @@ def http_workflow(environment):
         body.write(f'\r\n--{boundary}--\r\n'.encode())
         request = Request(base + '/submit-patient-details/', data=body.getvalue(),
             headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
-        with intern_browser.open(request, timeout=45) as response:
+        with assistant_browser.open(request, timeout=45) as response:
             assert response.status == 200
             assert b'Patient record and photographs saved securely.' in response.read()
         connection.close()
         visit = Visit.objects.get(patient__patient_id='999991')
         photo = visit.photos.get()
-        assert visit.submitted_by_id == intern.pk and visit.consent_confirmed
+        assert visit.submitted_by_id == assistant.pk and visit.consent_confirmed
         assert Patient.objects.get(pk=visit.patient_id).photo_bytes == photo.size_bytes
         print('PASS real HTTP upload: consented visit persisted in Neon with uploader and photo quota', flush=True)
         try:
-            get(intern_browser, f'/photos/{photo.pk}/')
-            raise AssertionError('Intern must not retrieve photographs.')
+            get(assistant_browser, f'/photos/{photo.pk}/')
+            raise AssertionError('Assistant must not retrieve photographs.')
         except HTTPError as error:
             assert error.code == 403
-        print('PASS real HTTP privacy: intern photo request returned 403', flush=True)
+        print('PASS real HTTP privacy: assistant photo request returned 403', flush=True)
         doctor_browser, doctor_jar = browser(doctor_session)
         assert get(doctor_browser, '/doctor/')[0] == 200
         status, content, _ = post(doctor_browser, doctor_jar, '/doctor/', {'patient_id': '999991'})
@@ -167,11 +167,11 @@ def http_workflow(environment):
         assert status == 200 and content.startswith(b'\xff\xd8')
         assert headers['Cache-Control'] == 'no-store, private'
         print('PASS real HTTP doctor search/photo: 200, private JPEG, no-store response', flush=True)
-        InternAccess.objects.filter(email=intern.email).update(revoked=True)
+        AssistantAccess.objects.filter(email=assistant.email).update(revoked=True)
         connection.close()
         try:
-            get(intern_browser, '/submit-patient-details/')
-            raise AssertionError('Revoked intern session must fail.')
+            get(assistant_browser, '/submit-patient-details/')
+            raise AssertionError('Revoked assistant session must fail.')
         except HTTPError as error:
             assert error.code == 403
         print('PASS real HTTP access revocation: existing session returned 403', flush=True)

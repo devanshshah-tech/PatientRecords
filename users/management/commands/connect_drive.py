@@ -1,4 +1,4 @@
-"""One-time operator OAuth setup; never part of intern/doctor sign-in."""
+"""One-time operator OAuth setup; never part of assistant/doctor sign-in."""
 import json
 import os
 from pathlib import Path

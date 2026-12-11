@@ -23,7 +23,7 @@ from django.utils import timezone
 from .access import can_submit
 from .adapters import ClosedAccountAdapter, InvitedSocialAdapter
 from .admin import AccessForm
-from .models import Hospital, HospitalMembership, Patient, Visit, Photo, InternAccess, AuditEvent, one_year_from_now
+from .models import Hospital, HospitalMembership, Patient, Visit, Photo, AssistantAccess, AuditEvent, one_year_from_now
 from .services import compress_photos, save_submission
 
 
@@ -37,7 +37,7 @@ def synthetic_photo(size=(64, 64), exif=None):
 def submission(**kwargs):
     return {'submission_id': str(uuid.uuid4()), 'patient_id': '000001', 'consent_confirmed': True,
         'opd_number': 'OPD-1', 'case_year': '2026', 'name_of_patient': 'Synthetic patient',
-        'age': 25, 'gender': 'O', 'diagnosis': 'Synthetic injury', 'name_of_intern': 'Synthetic intern',
+        'age': 25, 'gender': 'O', 'diagnosis': 'Synthetic injury', 'name_of_assistant': 'Synthetic assistant',
         'roll_number': '1', **kwargs}
 
 
@@ -50,21 +50,21 @@ class ClinicalWorkflowTests(TestCase):
         settings = override_settings(MEDIA_ROOT=self.media.name)
         settings.enable()
         self.addCleanup(settings.disable)
-        self.intern = get_user_model().objects.create_user('intern', email='intern@example.test')
-        EmailAddress.objects.create(user=self.intern, email=self.intern.email, verified=True, primary=True)
-        self.grant = InternAccess.objects.create(email=self.intern.email, reason='Synthetic semester')
+        self.assistant = get_user_model().objects.create_user('assistant', email='assistant@example.test')
+        EmailAddress.objects.create(user=self.assistant, email=self.assistant.email, verified=True, primary=True)
+        self.grant = AssistantAccess.objects.create(email=self.assistant.email, reason='Synthetic semester')
         self.doctor = get_user_model().objects.create_user('doctor')
         self.doctor.user_permissions.add(Permission.objects.get(codename='compare_patients'))
-        self.client.force_login(self.intern)
+        self.client.force_login(self.assistant)
 
     def create_visit(self, **kwargs):
-        return save_submission(self.intern, submission(**kwargs), compress_photos([synthetic_photo()]))
+        return save_submission(self.assistant, submission(**kwargs), compress_photos([synthetic_photo()]))
 
     def test_public_home_and_privacy_need_no_login_and_expose_no_clinical_records(self):
         self.create_visit()
         self.client.logout()
         home = self.client.get(reverse('index'))
-        self.assertContains(home, '<h1>Patient Records</h1>')
+        self.assertContains(home, '<h1>PROGNOS</h1>')
         self.assertContains(home, 'propose a diagnosis')
         self.assertContains(home, reverse('privacy_policy'))
         self.assertNotContains(home, 'Synthetic patient')
@@ -75,7 +75,14 @@ class ClinicalWorkflowTests(TestCase):
         self.assertNotContains(policy, 'Synthetic patient')
         google_login = self.client.get(reverse('google_login'))
         self.assertContains(google_login, 'Continue with Google')
+        self.assertContains(home, '<title>PROGNOS</title>')
+        self.assertContains(google_login, '<title>Sign in | PROGNOS</title>')
+        self.assertContains(policy, '<title>Privacy policy | PROGNOS</title>')
+        denied = self.client.get(reverse('access_denied'))
+        self.assertContains(denied, '<title>Choose another account | PROGNOS</title>', status_code=403)
+        self.assertContains(self.client.get(reverse('admin:login')), 'PROGNOS administration')
         for page in (home, google_login, policy):
+            self.assertContains(page, 'class="brand">PROGNOS</a>')
             for hospital_brand in ('Anand Hospital', 'Tribhuvandas Foundation', 'Hospital_Logo.jpg'):
                 self.assertNotContains(page, hospital_brand)
         self.assertEqual(self.client.post(reverse('privacy_policy')).status_code, 405)
@@ -85,9 +92,9 @@ class ClinicalWorkflowTests(TestCase):
 
     def test_unlisted_and_unverified_users_cannot_submit(self):
         self.assertFalse(can_submit(AnonymousUser()))
-        EmailAddress.objects.filter(user=self.intern).update(verified=False)
+        EmailAddress.objects.filter(user=self.assistant).update(verified=False)
         self.assertEqual(self.client.get(reverse('submit_patient_details')).status_code, 403)
-        EmailAddress.objects.filter(user=self.intern).update(verified=True)
+        EmailAddress.objects.filter(user=self.assistant).update(verified=True)
         self.grant.delete()
         self.assertEqual(self.client.get(reverse('submit_patient_details')).status_code, 403)
 
@@ -101,19 +108,19 @@ class ClinicalWorkflowTests(TestCase):
         self.grant.starts_at = timezone.now() - timedelta(days=400)
         self.grant.expires_at = timezone.now() - timedelta(seconds=1)
         self.grant.save()
-        self.assertFalse(can_submit(self.intern))
+        self.assertFalse(can_submit(self.assistant))
         self.grant.expires_at = timezone.now() + timedelta(days=60)
         self.grant.save()
-        self.assertTrue(can_submit(self.intern))
+        self.assertTrue(can_submit(self.assistant))
 
     def test_future_grant_denied(self):
         self.grant.starts_at = timezone.now() + timedelta(days=1)
         self.grant.save()
-        self.assertFalse(can_submit(self.intern))
+        self.assertFalse(can_submit(self.assistant))
 
     def test_staff_without_doctor_permission_cannot_review(self):
-        self.intern.is_staff = True
-        self.intern.save()
+        self.assistant.is_staff = True
+        self.assistant.save()
         self.assertEqual(self.client.get(reverse('comparison')).status_code, 403)
         self.assertEqual(self.client.get(reverse('doctor_search')).status_code, 403)
 
@@ -139,7 +146,7 @@ class ClinicalWorkflowTests(TestCase):
 
     def test_private_thumbnail_is_small_and_reuses_backfilled_bytes(self):
         jpeg = compress_photos([synthetic_photo(size=(1024, 512))])[0]
-        photo = save_submission(self.intern, submission(), [jpeg]).photos.get()
+        photo = save_submission(self.assistant, submission(), [jpeg]).photos.get()
         url = reverse('private_thumbnail', args=[photo.pk])
         self.client.force_login(self.doctor)
         with patch.object(photo.image.storage, 'open', side_effect=OSError) as original:
@@ -167,7 +174,7 @@ class ClinicalWorkflowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Visit.objects.exists())
         with self.assertRaises(ValidationError):
-            save_submission(self.intern, submission(consent_confirmed=False), [b'abc'])
+            save_submission(self.assistant, submission(consent_confirmed=False), [b'abc'])
 
     def test_successful_submission_stores_identity_and_never_emails(self):
         data = submission()
@@ -179,7 +186,7 @@ class ClinicalWorkflowTests(TestCase):
         send.assert_not_called()
         visit = Visit.objects.get()
         self.assertEqual(visit.opd_number, '')
-        self.assertEqual(visit.submitted_by, self.intern)
+        self.assertEqual(visit.submitted_by, self.assistant)
         self.assertTrue(visit.consent_confirmed)
         self.assertEqual(visit.patient.photo_bytes, visit.photos.get().size_bytes)
         self.assertTrue(AuditEvent.objects.filter(action='submission').exists())
@@ -222,7 +229,7 @@ class ClinicalWorkflowTests(TestCase):
     def test_save_service_refuses_an_empty_photo_queue(self):
         for photos in ([], [b'']):
             with self.assertRaises(ValidationError):
-                save_submission(self.intern, submission(), photos)
+                save_submission(self.assistant, submission(), photos)
         self.assertFalse(Patient.objects.exists())
         self.assertFalse(Visit.objects.exists())
         self.assertFalse(Photo.objects.exists())
@@ -244,7 +251,7 @@ class ClinicalWorkflowTests(TestCase):
                         side_effect=['first_synthetic_file', DriveStorageError('second upload failed')]), \
                     patch('users.drive_storage.PrivateDriveStorage.delete') as cleanup:
                 with self.assertRaises(DriveStorageError):
-                    save_submission(self.intern, submission(patient_id=case),
+                    save_submission(self.assistant, submission(patient_id=case),
                                     compress_photos([synthetic_photo(), synthetic_photo()]))
                 cleanup.assert_called_once_with('drive/first_synthetic_file')
             self.assertFalse(Visit.objects.exists())
@@ -259,8 +266,8 @@ class ClinicalWorkflowTests(TestCase):
     def test_retry_does_not_duplicate_visit_or_quota(self):
         data = submission()
         blobs = compress_photos([synthetic_photo()])
-        first = save_submission(self.intern, data, blobs)
-        second = save_submission(self.intern, data, blobs)
+        first = save_submission(self.assistant, data, blobs)
+        second = save_submission(self.assistant, data, blobs)
         self.assertEqual(first.pk, second.pk)
         self.assertEqual(Visit.objects.count(), 1)
         self.assertEqual(Patient.objects.get().photo_bytes, len(blobs[0]))
@@ -323,8 +330,8 @@ class ClinicalWorkflowTests(TestCase):
         url = reverse('recent_visits')
         self.assertNotContains(self.client.get(reverse('index')), 'Recent visits')
         self.assertEqual(self.client.get(url).status_code, 403)
-        self.intern.is_staff = True
-        self.intern.save()
+        self.assistant.is_staff = True
+        self.assistant.save()
         self.assertEqual(self.client.get(url).status_code, 403)
         self.client.logout()
         self.assertEqual(self.client.get(url).status_code, 302)
@@ -410,7 +417,7 @@ class ClinicalWorkflowTests(TestCase):
         second_photo = Photo.objects.create(visit=first, image='synthetic/retake.jpg', size_bytes=1)
         stamp = datetime(2026, 10, 20, 12, tzinfo=datetime_timezone.utc)
         Visit.objects.filter(pk=first.pk).update(created_at=stamp)
-        Visit.objects.bulk_create([Visit(patient=first.patient, submitted_by=self.intern,
+        Visit.objects.bulk_create([Visit(patient=first.patient, submitted_by=self.assistant,
             consent_confirmed=True, details=first.details, created_at=stamp, case_year='2026') for _ in range(26)])
         self.client.force_login(self.doctor)
         params = {'start_date': '2026-10-20', 'end_date': '2026-10-21'}
@@ -479,9 +486,9 @@ class ClinicalWorkflowTests(TestCase):
         self.assertEqual(len(response.context['visits']), 3)
         self.assertEqual(len(response.context['patient_groups']), 2)
         self.assertContains(response, 'View this visit', count=3)
-        intern_label = f"Intern: {first.details['name_of_intern']}"
-        self.assertContains(response, intern_label)
-        self.assertContains(self.client.get(reverse('visit_detail', args=[first.pk])), intern_label)
+        assistant_label = f"Assistant: {first.details['name_of_assistant']}"
+        self.assertContains(response, assistant_label)
+        self.assertContains(self.client.get(reverse('visit_detail', args=[first.pk])), assistant_label)
         self.assertContains(response, 'Compare across visits', count=2)
         self.assertContains(response, 'data-photo-viewer', count=3)
         self.assertNotContains(response, 'Expand photo')
@@ -578,8 +585,8 @@ class ClinicalWorkflowTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 302)
 
     def test_visit_details_and_comparison_group_same_india_day_without_renumbering(self):
-        first = self.create_visit(name_of_intern='First Synthetic Intern')
-        retake = self.create_visit(name_of_intern='Second Synthetic Intern')
+        first = self.create_visit(name_of_assistant='First Synthetic Assistant')
+        retake = self.create_visit(name_of_assistant='Second Synthetic Assistant')
         historical = self.create_visit()
         followup = self.create_visit()
         other_hospital = self.create_visit(tf_shift=True)
@@ -595,8 +602,8 @@ class ClinicalWorkflowTests(TestCase):
         for visit in (first, retake, historical):
             response = self.client.get(reverse('visit_detail', args=[visit.pk]))
             self.assertContains(response, 'Visit 1')
-            self.assertContains(response, 'First Synthetic Intern')
-            self.assertContains(response, 'Second Synthetic Intern')
+            self.assertContains(response, 'First Synthetic Assistant')
+            self.assertContains(response, 'Second Synthetic Assistant')
             self.assertContains(response, 'data-photo-viewer', count=3)
             for included in (first, retake, historical):
                 self.assertContains(response, reverse('private_photo', args=[included.photos.get().pk]))
@@ -663,7 +670,7 @@ class ClinicalWorkflowTests(TestCase):
         self.assertRedirects(retried, saved.json()['redirect_url'])
         self.assertContains(self.client.get(retried.url), '10 images uploaded successfully.')
         self.assertEqual(Visit.objects.count(), 1)
-        self.client.force_login(self.intern)
+        self.client.force_login(self.assistant)
         self.assertEqual(self.client.get(retried.url).status_code, 404)
 
     def test_confirmation_requires_current_access_and_original_uploader(self):
@@ -672,7 +679,7 @@ class ClinicalWorkflowTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 200)
         self.client.force_login(self.doctor)
         self.assertEqual(self.client.get(url).status_code, 404)
-        self.client.force_login(self.intern)
+        self.client.force_login(self.assistant)
         self.grant.revoked = True
         self.grant.save()
         self.assertEqual(self.client.get(url).status_code, 403)
@@ -742,7 +749,7 @@ class ClinicalWorkflowTests(TestCase):
     def test_google_invitation_requires_verified_email(self):
         login = SocialLogin(user=get_user_model()(username='new'),
             account=SocialAccount(provider='google', uid='synthetic'),
-            email_addresses=[EmailAddress(email=self.intern.email, verified=False)])
+            email_addresses=[EmailAddress(email=self.assistant.email, verified=False)])
         adapter = InvitedSocialAdapter()
         self.assertFalse(adapter.allowed(login))
         login.email_addresses[0].verified = True
@@ -804,28 +811,28 @@ class ClinicalWorkflowTests(TestCase):
         login.email_addresses[0].verified = False
         self.assertFalse(adapter.can_authenticate_by_email(login, self.doctor.email))
 
-    def test_precreated_intern_retains_google_verification_for_protected_requests(self):
+    def test_precreated_assistant_retains_google_verification_for_protected_requests(self):
         user = get_user_model().objects.create_user('precreated', email='precreated@gmail.com')
-        grant = InternAccess.objects.create(email=user.email, reason='Synthetic preauthorization')
+        grant = AssistantAccess.objects.create(email=user.email, reason='Synthetic preauthorization')
         login = SocialLogin(user=get_user_model()(username='new'),
             account=SocialAccount(provider='google', uid='precreated-google',
-                extra_data={'given_name': 'Synthetic', 'family_name': 'Intern'}),
+                extra_data={'given_name': 'Synthetic', 'family_name': 'Assistant'}),
             email_addresses=[EmailAddress(email=user.email, verified=True)])
         login.lookup()
         self.assertEqual(login.user.pk, user.pk)
         self.assertFalse(can_submit(user))
         InvitedSocialAdapter().pre_social_login(None, login)
         user.refresh_from_db()
-        self.assertEqual(user.get_full_name(), 'Synthetic Intern')
+        self.assertEqual(user.get_full_name(), 'Synthetic Assistant')
         self.assertTrue(EmailAddress.objects.filter(user=user, email=user.email, verified=True).exists())
         self.assertTrue(can_submit(user))
         self.client.force_login(user)
         home = self.client.get(reverse('index'))
-        self.assertContains(home, 'Synthetic Intern')
-        self.assertContains(home, '(Intern)')
+        self.assertContains(home, 'Synthetic Assistant')
+        self.assertContains(home, '(Assistant)')
         from django.template.loader import render_to_string
         notification = render_to_string('account/messages/logged_in.txt', {'user': user})
-        self.assertIn('Synthetic Intern (Intern)', notification)
+        self.assertIn('Synthetic Assistant (Assistant)', notification)
         self.assertNotIn(user.username, notification)
         self.assertEqual(self.client.get(reverse('submit_patient_details')).status_code, 200)
         self.assertEqual(self.client.get(reverse('doctor_search')).status_code, 403)
@@ -835,7 +842,7 @@ class ClinicalWorkflowTests(TestCase):
 
     def test_unverified_google_login_cannot_create_local_verified_email(self):
         user = get_user_model().objects.create_user('unverified-bootstrap', email='unverified@gmail.com')
-        InternAccess.objects.create(email=user.email, reason='Synthetic preauthorization')
+        AssistantAccess.objects.create(email=user.email, reason='Synthetic preauthorization')
         login = SocialLogin(user=user, account=SocialAccount(provider='google', uid='unverified-google'),
             email_addresses=[EmailAddress(email=user.email, verified=False)])
         from allauth.core.exceptions import ImmediateHttpResponse
@@ -845,8 +852,8 @@ class ClinicalWorkflowTests(TestCase):
 
     def test_google_verification_does_not_reassign_another_accounts_email(self):
         user = get_user_model().objects.create_user('conflicting-bootstrap', email='conflict@gmail.com')
-        InternAccess.objects.create(email=user.email, reason='Synthetic preauthorization')
-        EmailAddress.objects.create(user=self.intern, email=user.email, verified=True)
+        AssistantAccess.objects.create(email=user.email, reason='Synthetic preauthorization')
+        EmailAddress.objects.create(user=self.assistant, email=user.email, verified=True)
         login = SocialLogin(user=user, account=SocialAccount(provider='google', uid='conflict-google'),
             email_addresses=[EmailAddress(email=user.email, verified=True)])
         from allauth.core.exceptions import ImmediateHttpResponse
@@ -854,41 +861,41 @@ class ClinicalWorkflowTests(TestCase):
             InvitedSocialAdapter().pre_social_login(None, login)
         self.assertFalse(EmailAddress.objects.filter(user=user, verified=True).exists())
 
-    def test_operator_provisioning_separates_doctor_and_intern_without_verifying_email(self):
+    def test_operator_provisioning_separates_doctor_and_assistant_without_verifying_email(self):
         output = StringIO()
         call_command('configure_local_access', doctor_email='bootstrap.doctor@gmail.com',
-            intern_email='bootstrap.intern@gmail.com', stdout=output)
+            assistant_email='bootstrap.assistant@gmail.com', stdout=output)
         doctor = get_user_model().objects.get(email='bootstrap.doctor@gmail.com')
-        intern = get_user_model().objects.get(email='bootstrap.intern@gmail.com')
+        assistant = get_user_model().objects.get(email='bootstrap.assistant@gmail.com')
         self.assertTrue(doctor.is_staff)
         self.assertTrue(doctor.has_perm('users.compare_patients'))
-        self.assertTrue(doctor.has_perm('users.change_internaccess'))
-        self.assertFalse(intern.is_staff)
-        self.assertFalse(intern.has_perm('users.compare_patients'))
-        self.assertFalse(intern.has_usable_password())
-        self.assertTrue(InternAccess.objects.filter(email=intern.email, revoked=False).exists())
-        self.assertFalse(EmailAddress.objects.filter(user__in=[doctor, intern], verified=True).exists())
+        self.assertTrue(doctor.has_perm('users.change_assistantaccess'))
+        self.assertFalse(assistant.is_staff)
+        self.assertFalse(assistant.has_perm('users.compare_patients'))
+        self.assertFalse(assistant.has_usable_password())
+        self.assertTrue(AssistantAccess.objects.filter(email=assistant.email, revoked=False).exists())
+        self.assertFalse(EmailAddress.objects.filter(user__in=[doctor, assistant], verified=True).exists())
 
     def test_email_bootstrap_rejects_unverified_unlisted_ambiguous_and_other_providers(self):
-        self.intern.email = 'synthetic.intern@gmail.com'
-        self.intern.is_staff = True
-        self.intern.save()
+        self.assistant.email = 'synthetic.assistant@gmail.com'
+        self.assistant.is_staff = True
+        self.assistant.save()
         login = SocialLogin(user=get_user_model()(username='new'),
             account=SocialAccount(provider='google', uid='synthetic-bootstrap'),
-            email_addresses=[EmailAddress(email=self.intern.email, verified=True)])
+            email_addresses=[EmailAddress(email=self.assistant.email, verified=True)])
         adapter = InvitedSocialAdapter()
-        self.assertFalse(adapter.can_authenticate_by_email(login, self.intern.email))
-        self.grant.email = self.intern.email
+        self.assertFalse(adapter.can_authenticate_by_email(login, self.assistant.email))
+        self.grant.email = self.assistant.email
         self.grant.save()
-        self.assertTrue(adapter.can_authenticate_by_email(login, self.intern.email))
+        self.assertTrue(adapter.can_authenticate_by_email(login, self.assistant.email))
         login.email_addresses[0].verified = False
-        self.assertFalse(adapter.can_authenticate_by_email(login, self.intern.email))
+        self.assertFalse(adapter.can_authenticate_by_email(login, self.assistant.email))
         login.email_addresses[0].verified = True
         login.account.provider = 'untrusted'
-        self.assertFalse(adapter.can_authenticate_by_email(login, self.intern.email))
+        self.assertFalse(adapter.can_authenticate_by_email(login, self.assistant.email))
         login.account.provider = 'google'
-        get_user_model().objects.create_user('duplicate', email=self.intern.email)
-        self.assertFalse(adapter.can_authenticate_by_email(login, self.intern.email))
+        get_user_model().objects.create_user('duplicate', email=self.assistant.email)
+        self.assertFalse(adapter.can_authenticate_by_email(login, self.assistant.email))
 
     def test_admin_requires_reason_and_calendar_year_default(self):
         form = AccessForm(data={'email': 'new@example.test', 'starts_at': timezone.now(),
@@ -903,29 +910,29 @@ class ClinicalWorkflowTests(TestCase):
         self.assertContains(self.client.get(reverse('index')), 'New patient visit')
         self.client.logout()
         self.assertContains(self.client.get(reverse('index')), 'Sign in with Google')
-        self.client.force_login(self.intern)
+        self.client.force_login(self.assistant)
         response = self.client.get(reverse('submit_patient_details'))
         self.assertContains(response, 'camera.js')
         self.assertNotContains(response, 'type="file"')
         self.assertContains(response, 'name="submission_id"')
 
     def test_semester_invites_require_permission_and_preserve_existing_grants(self):
-        url = reverse('admin:users_internaccess_invite')
-        self.intern.is_staff = True
-        self.intern.save()
+        url = reverse('admin:users_assistantaccess_invite')
+        self.assistant.is_staff = True
+        self.assistant.save()
         self.assertEqual(self.client.get(url).status_code, 403)
-        self.intern.user_permissions.add(Permission.objects.get(codename='add_internaccess'))
+        self.assistant.user_permissions.add(Permission.objects.get(codename='add_assistantaccess'))
         original_expiry = self.grant.expires_at
-        response = self.client.post(url, {'emails': 'INTERN@example.test\nnew@example.test\nNEW@example.test',
+        response = self.client.post(url, {'emails': 'ASSISTANT@example.test\nnew@example.test\nNEW@example.test',
             'reason': 'Synthetic semester roster', 'batch': '2026-2027'})
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(InternAccess.objects.count(), 2)
+        self.assertEqual(AssistantAccess.objects.count(), 2)
         self.grant.refresh_from_db()
         self.assertEqual(self.grant.expires_at, original_expiry)
         self.assertEqual(AuditEvent.objects.filter(action='access_change').count(), 1)
         response = self.client.post(url, {'emails': 'invalid address', 'reason': 'Synthetic semester'})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(InternAccess.objects.count(), 2)
+        self.assertEqual(AssistantAccess.objects.count(), 2)
 
     def test_roster_paste_formats_and_invalid_lines(self):
         from .admin import SemesterInviteForm
@@ -935,23 +942,23 @@ class ClinicalWorkflowTests(TestCase):
             form = SemesterInviteForm({'emails': text, 'reason': 'Synthetic roster', 'batch': '2026-2027'})
             self.assertTrue(form.is_valid(), form.errors)
             self.assertEqual(form.cleaned_data['emails'], ['first@example.test', 'second@example.test'])
-        self.intern.is_staff = True
-        self.intern.save()
-        self.intern.user_permissions.add(Permission.objects.get(codename='add_internaccess'))
-        response = self.client.post(reverse('admin:users_internaccess_invite'), {
+        self.assistant.is_staff = True
+        self.assistant.save()
+        self.assistant.user_permissions.add(Permission.objects.get(codename='add_assistantaccess'))
+        response = self.client.post(reverse('admin:users_assistantaccess_invite'), {
             'emails': 'Email heading\r\nvalid@example.test\r\nbroken-address', 'reason': 'Synthetic roster'})
         self.assertContains(response, 'Check line(s) 1, 3:')
         self.assertContains(response, 'No invitations have been added.')
-        self.assertFalse(InternAccess.objects.filter(email='valid@example.test').exists())
+        self.assertFalse(AssistantAccess.objects.filter(email='valid@example.test').exists())
 
 
     def access_admin_client(self, delete=True):
         from django.test import Client
         self.doctor.is_staff = True
         self.doctor.save()
-        codes = ['view_internaccess', 'change_internaccess', 'add_internaccess']
+        codes = ['view_assistantaccess', 'change_assistantaccess', 'add_assistantaccess']
         if delete:
-            codes.append('delete_internaccess')
+            codes.append('delete_assistantaccess')
         self.doctor.user_permissions.add(*Permission.objects.filter(codename__in=codes))
         client = Client()
         client.force_login(self.doctor)
@@ -964,14 +971,14 @@ class ClinicalWorkflowTests(TestCase):
         self.grant.save()
         before = (self.grant.starts_at, self.grant.expires_at, self.grant.reason)
         admin = self.access_admin_client()
-        response = admin.post(reverse('admin:users_internaccess_invite'), {
+        response = admin.post(reverse('admin:users_assistantaccess_invite'), {
             'batch': '2027-2028', 'emails': self.grant.email + '\nnewbatch@example.test', 'reason': 'Synthetic new cohort'})
         self.assertEqual(response.status_code, 302)
         self.grant.refresh_from_db()
         self.assertEqual((self.grant.starts_at, self.grant.expires_at, self.grant.reason), before)
         self.assertTrue(self.grant.revoked)
         self.assertEqual(self.grant.batch, '2025-2026')
-        self.assertEqual(InternAccess.objects.get(email='newbatch@example.test').batch, '2027-2028')
+        self.assertEqual(AssistantAccess.objects.get(email='newbatch@example.test').batch, '2027-2028')
         for invalid in ['2026-2028', '2026/2027', 'bad', '']:
             form = SemesterInviteForm({'batch': invalid, 'emails': 'valid@example.test', 'reason': 'Synthetic'})
             self.assertFalse(form.is_valid())
@@ -979,54 +986,54 @@ class ClinicalWorkflowTests(TestCase):
 
     def test_bulk_deletion_requires_confirmation_and_revokes_existing_session(self):
         visit = self.create_visit()
-        other = InternAccess.objects.create(email='selected@example.test', reason='Synthetic selected', batch='2026-2027')
-        retained = InternAccess.objects.create(email='retained@example.test', reason='Synthetic retained', batch='2027-2028')
+        other = AssistantAccess.objects.create(email='selected@example.test', reason='Synthetic selected', batch='2026-2027')
+        retained = AssistantAccess.objects.create(email='retained@example.test', reason='Synthetic retained', batch='2027-2028')
         self.grant.batch = '2026-2027'; self.grant.save()
         admin = self.access_admin_client()
-        url = reverse('admin:users_internaccess_changelist')
+        url = reverse('admin:users_assistantaccess_changelist')
         page = admin.get(url)
         self.assertContains(page, 'Select all on this page')
         self.assertContains(page, 'Delete selected access')
-        self.assertContains(page, 'intern_access_admin.js')
+        self.assertContains(page, 'assistant_access_admin.js')
         data = {'action': 'delete_selected', '_selected_action': [self.grant.pk, other.pk], 'index': '0'}
         preview = admin.post(url, data)
         self.assertEqual(preview.status_code, 200)
         self.assertContains(preview, 'Yes, I')
-        self.assertEqual(InternAccess.objects.count(), 3)
+        self.assertEqual(AssistantAccess.objects.count(), 3)
         self.assertEqual(AuditEvent.objects.filter(action='access_delete').count(), 0)
         confirmed = admin.post(url, {**data, 'post': 'yes'})
         self.assertEqual(confirmed.status_code, 302)
-        self.assertEqual(list(InternAccess.objects.values_list('pk', flat=True)), [retained.pk])
+        self.assertEqual(list(AssistantAccess.objects.values_list('pk', flat=True)), [retained.pk])
         self.assertEqual(AuditEvent.objects.filter(action='access_delete').count(), 2)
         self.assertEqual(self.client.get(reverse('submit_patient_details')).status_code, 403)
-        self.assertTrue(get_user_model().objects.filter(pk=self.intern.pk).exists())
+        self.assertTrue(get_user_model().objects.filter(pk=self.assistant.pk).exists())
         self.assertTrue(Visit.objects.filter(pk=visit.pk).exists())
         self.assertEqual(Photo.objects.count(), 1)
         self.assertEqual(admin.get(reverse('visit_detail', args=[visit.pk])).status_code, 200)
 
     def test_select_all_filtered_batch_keeps_other_batches(self):
         self.grant.batch='2026-2027'; self.grant.save()
-        InternAccess.objects.create(email='samebatch@example.test', reason='Synthetic', batch='2026-2027')
-        retained = InternAccess.objects.create(email='differentbatch@example.test', reason='Synthetic', batch='2027-2028')
+        AssistantAccess.objects.create(email='samebatch@example.test', reason='Synthetic', batch='2026-2027')
+        retained = AssistantAccess.objects.create(email='differentbatch@example.test', reason='Synthetic', batch='2027-2028')
         admin = self.access_admin_client()
-        url = reverse('admin:users_internaccess_changelist') + '?batch__exact=2026-2027'
+        url = reverse('admin:users_assistantaccess_changelist') + '?batch__exact=2026-2027'
         response = admin.post(url, {'action': 'delete_selected', '_selected_action': [self.grant.pk],
             'select_across': '1', 'post': 'yes', 'index': '0'})
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(list(InternAccess.objects.values_list('pk', flat=True)), [retained.pk])
+        self.assertEqual(list(AssistantAccess.objects.values_list('pk', flat=True)), [retained.pk])
         self.assertEqual(AuditEvent.objects.filter(action='access_delete').count(), 2)
 
     def test_single_delete_and_staff_without_delete_permission(self):
         admin = self.access_admin_client(delete=False)
-        url = reverse('admin:users_internaccess_delete', args=[self.grant.pk])
+        url = reverse('admin:users_assistantaccess_delete', args=[self.grant.pk])
         self.assertEqual(admin.post(url, {'post': 'yes'}).status_code, 403)
-        self.assertTrue(InternAccess.objects.filter(pk=self.grant.pk).exists())
-        self.assertNotContains(admin.get(reverse('admin:users_internaccess_changelist')), 'access-delete-selected')
-        self.doctor.user_permissions.add(Permission.objects.get(codename='delete_internaccess'))
+        self.assertTrue(AssistantAccess.objects.filter(pk=self.grant.pk).exists())
+        self.assertNotContains(admin.get(reverse('admin:users_assistantaccess_changelist')), 'access-delete-selected')
+        self.doctor.user_permissions.add(Permission.objects.get(codename='delete_assistantaccess'))
         self.assertEqual(admin.get(url).status_code, 200)
-        self.assertTrue(InternAccess.objects.filter(pk=self.grant.pk).exists())
+        self.assertTrue(AssistantAccess.objects.filter(pk=self.grant.pk).exists())
         self.assertEqual(admin.post(url, {'post': 'yes'}).status_code, 302)
-        self.assertFalse(InternAccess.objects.filter(pk=self.grant.pk).exists())
+        self.assertFalse(AssistantAccess.objects.filter(pk=self.grant.pk).exists())
         self.assertEqual(self.client.get(reverse('submit_patient_details')).status_code, 403)
         self.assertEqual(AuditEvent.objects.filter(action='access_delete').count(), 1)
 
@@ -1037,8 +1044,8 @@ class ClinicalWorkflowTests(TestCase):
         request.user = self.doctor
         with patch('users.admin.AuditEvent.objects.create', side_effect=RuntimeError('Synthetic audit failure')):
             with self.assertRaises(RuntimeError):
-                admin.site._registry[InternAccess].delete_queryset(request, InternAccess.objects.all())
-        self.assertTrue(InternAccess.objects.filter(pk=self.grant.pk).exists())
+                admin.site._registry[AssistantAccess].delete_queryset(request, AssistantAccess.objects.all())
+        self.assertTrue(AssistantAccess.objects.filter(pk=self.grant.pk).exists())
 
     def test_six_digit_case_numbers_optional_shift_and_previous_case(self):
         from .forms import PatientDetailsForm, DoctorSearchForm
@@ -1061,9 +1068,9 @@ class ClinicalWorkflowTests(TestCase):
 
     def test_retakes_share_visit_number_and_next_clinic_day_starts_new_visit(self):
         first = self.create_visit()
-        retake = self.create_visit(name_of_intern='Retake Intern')
+        retake = self.create_visit(name_of_assistant='Retake Assistant')
         self.assertEqual(retake.visit_number, first.visit_number)
-        self.assertEqual(retake.details['name_of_intern'], 'Retake Intern')
+        self.assertEqual(retake.details['name_of_assistant'], 'Retake Assistant')
         for visit in (first, retake):
             Visit.objects.filter(pk=visit.pk).update(created_at=visit.created_at - timedelta(days=1))
         followup = self.create_visit()
@@ -1082,9 +1089,9 @@ class ClinicalWorkflowTests(TestCase):
         # Path generation is exercised with private filesystem bytes; Drive calls are mocked elsewhere.
         with override_settings(PHOTO_STORAGE='filesystem'):
             first = self.create_visit(patient_id='2413', name_of_patient='Synthetic Patient Name',
-                diagnosis='First Visit Reason', name_of_intern='Synthetic Intern Name')
+                diagnosis='First Visit Reason', name_of_assistant='Synthetic Assistant Name')
             second = self.create_visit(patient_id='2413', name_of_patient='Changed Patient Name',
-                diagnosis='Follow Up Reason', name_of_intern='Another Intern Name')
+                diagnosis='Follow Up Reason', name_of_assistant='Another Assistant Name')
             other = self.create_visit(patient_id='2413', tf_shift=True)
         self.assertEqual(first.patient_folder_name, '002413_Synthetic-Patient-Name_First-Visit-Reason')
         self.assertEqual(second.patient_folder_name, first.patient_folder_name)
@@ -1093,7 +1100,7 @@ class ClinicalWorkflowTests(TestCase):
         self.assertNotEqual(first.patient_id, other.patient_id)
         self.assertEqual(other.visit_number, 1)
         self.assertTrue(photo_path(second.photos.get(), 'ignored').startswith(
-            'AnandHospital/002413_Synthetic-Patient-Name_First-Visit-Reason/1_Follow-Up-Reason_Another-Intern-Name/'))
+            'AnandHospital/002413_Synthetic-Patient-Name_First-Visit-Reason/1_Follow-Up-Reason_Another-Assistant-Name/'))
         self.assertTrue(photo_path(other.photos.get(), 'ignored').startswith('TribhuvandasFoundation/002413_'))
         self.client.force_login(self.doctor)
         result = self.client.post(reverse('doctor_search'), {'patient_id': '2413'})
@@ -1110,10 +1117,10 @@ class ClinicalWorkflowTests(TestCase):
     def test_retry_cannot_switch_location(self):
         data = submission()
         photos = compress_photos([synthetic_photo()])
-        first = save_submission(self.intern, data, photos)
+        first = save_submission(self.assistant, data, photos)
         with self.assertRaises(ValidationError):
-            save_submission(self.intern, {**data, 'tf_shift': True}, photos)
-        repeated = save_submission(self.intern, data, photos)
+            save_submission(self.assistant, {**data, 'tf_shift': True}, photos)
+        repeated = save_submission(self.assistant, data, photos)
         self.assertEqual(repeated.pk, first.pk)
         self.assertEqual(repeated.visit_number, 1)
         self.assertEqual(Visit.objects.count(), 1)
@@ -1132,13 +1139,13 @@ class ClinicalWorkflowTests(TestCase):
         from .drive_storage import PrivateDriveStorage, DriveStorageError
         from .case_numbers import TF
         storage = PrivateDriveStorage('synthetic.json', 'root', {TF: 'tf_folder'})
-        path = TF + '/002413_Synthetic-Patient_First-Reason/1_First-Reason_Synthetic-Intern/' + 'a' * 32 + '.jpg'
+        path = TF + '/002413_Synthetic-Patient_First-Reason/1_First-Reason_Synthetic-Assistant/' + 'a' * 32 + '.jpg'
         with patch('users.drive_storage.authorized_session'), \
                 patch.object(storage, '_folder', return_value='nested_folder') as folder, \
                 patch.object(storage, '_create', return_value='synthetic_file'):
             self.assertEqual(storage._save(path, ContentFile(b'synthetic')), 'drive/synthetic_file')
             self.assertEqual(folder.call_args_list[0].args[1:], ('tf_folder', '002413_Synthetic-Patient_First-Reason'))
-            self.assertEqual(folder.call_args_list[1].args[1:], ('nested_folder', '1_First-Reason_Synthetic-Intern'))
+            self.assertEqual(folder.call_args_list[1].args[1:], ('nested_folder', '1_First-Reason_Synthetic-Assistant'))
             self.assertEqual(folder.call_count, 2)
         for unsafe in ('../' + path, path.replace('TribhuvandasFoundation', 'OtherLocation'),
                        path.replace('1_First', '0_First'), path.replace('Synthetic-Patient', "Unsafe'Name")):
@@ -1153,9 +1160,9 @@ class ClinicalWorkflowTests(TestCase):
         from types import SimpleNamespace
         migration = importlib.import_module('users.migrations.0003_patient_location_visit_patient_folder_name_and_more')
         patient = Patient.objects.create(patient_id='45')
-        first = Visit.objects.create(patient=patient, submitted_by=self.intern, consent_confirmed=True,
+        first = Visit.objects.create(patient=patient, submitted_by=self.assistant, consent_confirmed=True,
             opd_number='', case_year='2026', details={})
-        second = Visit.objects.create(patient=patient, submitted_by=self.intern, consent_confirmed=True,
+        second = Visit.objects.create(patient=patient, submitted_by=self.assistant, consent_confirmed=True,
             opd_number='', case_year='2026', details={})
         migration.normalize_existing_records(apps, SimpleNamespace(connection=connection))
         patient.refresh_from_db(); first.refresh_from_db(); second.refresh_from_db()
@@ -1172,7 +1179,7 @@ class ConcurrentQuotaTests(TransactionTestCase):
     def test_two_concurrent_uploads_cannot_exceed_quota(self):
         user = get_user_model().objects.create_user('concurrent', email='concurrent@example.test')
         EmailAddress.objects.create(user=user, email=user.email, verified=True)
-        InternAccess.objects.create(email=user.email, reason='Synthetic concurrency test')
+        AssistantAccess.objects.create(email=user.email, reason='Synthetic concurrency test')
         Patient.objects.create(patient_id='000001')
         blob = compress_photos([synthetic_photo()])[0]
         barrier = Barrier(2)
@@ -1198,7 +1205,7 @@ class ConcurrentQuotaTests(TransactionTestCase):
     def test_concurrent_same_day_submissions_share_a_visit_number(self):
         user = get_user_model().objects.create_user('sequence', email='sequence@example.test')
         EmailAddress.objects.create(user=user, email=user.email, verified=True)
-        InternAccess.objects.create(email=user.email, reason='Synthetic sequence test')
+        AssistantAccess.objects.create(email=user.email, reason='Synthetic sequence test')
         blob = compress_photos([synthetic_photo()])[0]
         barrier = Barrier(2)
         def upload():
