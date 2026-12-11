@@ -1,5 +1,6 @@
 from datetime import timedelta
 from io import StringIO
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -246,7 +247,7 @@ class HospitalWorkspaceTests(TestCase):
             self.assertNotContains(dashboard, administrative_action)
         with override_settings(HOSPITAL_WORKSPACES_ENABLED=False):
             unavailable = self.client.get(home)
-            self.assertContains(unavailable, 'Your doctor access is active.')
+            self.assertNotContains(unavailable, 'Clinical tools for this workspace are currently disabled.')
             self.assertNotContains(unavailable, 'New patient visit')
         invited.user_permissions.add(Permission.objects.get(codename='compare_patients'))
         original_home = self.client.get(reverse('index'))
@@ -268,6 +269,68 @@ class HospitalWorkspaceTests(TestCase):
         self.login(invited, mfa=True)
         self.assertEqual(self.client.post(url).status_code, 302)
         self.assertContains(self.client.get(reverse('index')), '(Hospital administrator)')
+        member = HospitalMembership.objects.get(hospital=self.anand, user=invited)
+        self.assertTrue(member.can_treat)
+        edit = reverse('hospital_staff_edit', args=[self.anand.pk, member.pk])
+        self.assertEqual(self.client.post(edit, {'can_treat': ''}).status_code, 302)
+        member.refresh_from_db()
+        self.assertTrue(member.active)
+        self.assertFalse(member.can_treat)
+
+    @override_settings(HOSPITAL_WORKSPACES_ENABLED=False, PHOTO_STORAGE='drive',
+                       DRIVE_LOCATION_FOLDER_IDS={'AnandHospital': 'synthetic-folder'})
+    def test_anand_doctor_can_capture_and_review_only_assigned_or_shared_original_visits(self):
+        self.anand.legacy_capture_location = 'AnandHospital'
+        self.anand.legacy_drive_authorized = True
+        self.anand.save(update_fields=['legacy_capture_location', 'legacy_drive_authorized'])
+        clinician = self.user('newly-invited-clinician')
+        social = SocialAccount.objects.get(user=clinician)
+        social.extra_data.update(given_name='Synthetic', family_name='Clinician')
+        social.save(update_fields=['extra_data'])
+        invitation = HospitalInvitation.objects.create(hospital=self.anand, email=clinician.email, role='doctor')
+        self.login(clinician)
+        home = reverse('hospital_home', args=[self.anand.pk])
+        self.assertRedirects(self.client.post(reverse('accept_hospital_invitation', args=[invitation.pk])), home)
+        doctor = HospitalMembership.objects.get(hospital=self.anand, user=clinician)
+        self.assertEqual(doctor.clinical_name, 'Synthetic Clinician')
+        scope = [self.anand.pk]
+        capture = reverse('workspace_submit_patient_details', args=scope)
+        recent = reverse('workspace_recent_visits', args=scope)
+        search = reverse('workspace_doctor_search', args=scope)
+        response = self.client.get(home)
+        for route in (capture, recent, search):
+            self.assertContains(response, f'href="{route}"')
+        self.assertNotContains(self.client.get(capture), 'This visit is at Tribhuvandas Foundation')
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            result = self.client.post(capture, submission(patient_images=synthetic_photo()), HTTP_ACCEPT='application/json')
+            self.assertEqual(result.status_code, 201)
+            self.assertEqual(self.client.get(result.json()['redirect_url']).status_code, 200)
+        own = Visit.objects.get(treating_doctor=doctor)
+        self.assertIsNone(own.patient.hospital_id)
+        self.assertEqual(own.patient.location, 'AnandHospital')
+        self.assertIsNone(own.event_id)
+        colleague_user = self.user('sharing-clinician')
+        colleague = self.member(self.anand, colleague_user, 'doctor')
+        other, unassigned = [
+            Visit.objects.create(patient=own.patient, submitted_by=colleague_user, treating_doctor=assigned,
+                case_year='2026', consent_confirmed=True, visit_number=2, details={'name_of_patient': label})
+            for assigned, label in ((colleague, 'Synthetic shared encounter'), (None, 'Synthetic original history'))
+        ]
+        route = reverse('workspace_visit_detail', args=[self.anand.pk, other.pk])
+        self.assertEqual(self.client.get(route).status_code, 404)
+        colleague_client = self.login(colleague_user, client=Client())
+        share = reverse('share_hospital_visit', args=[self.anand.pk, other.pk])
+        self.assertEqual(colleague_client.post(share, {
+            'grantee': doctor.pk, 'expires_at': (timezone.now()+timedelta(days=1)).isoformat(),
+        }).status_code, 302)
+        self.assertContains(self.client.get(route), 'Synthetic shared encounter')
+        self.assertEqual(self.client.get(reverse('workspace_visit_detail', args=[self.anand.pk, unassigned.pk])).status_code, 404)
+        self.assertContains(self.client.post(search, {'patient_id': '1'}), 'Synthetic shared encounter')
+        self.assertIsNotNone(self.client.post(reverse('workspace_comparison', args=scope),
+                                             {'patient_id': '1'}).context['patient'])
+        doctor.active = False
+        doctor.save(update_fields=['active'])
+        self.assertEqual(self.client.get(route).status_code, 404)
 
     @override_settings(HOSPITAL_WORKSPACES_ENABLED=False)
     def test_revoked_platform_user_can_accept_only_a_hospital_admin_invitation(self):

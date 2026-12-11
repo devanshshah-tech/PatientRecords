@@ -4,7 +4,7 @@ const tfVisitOption = document.getElementById("tf-visit-option");
 const tfCheckbox = document.getElementById("id_tf_shift");
 
 function showVisitDetailsForSelectedDoctor() {
-    visitDetails.hidden = doctorSelection.value === "";
+    visitDetails.hidden = doctorSelection.required && doctorSelection.value === "";
     if (tfVisitOption && tfCheckbox) {
         const canSelectTf = doctorSelection.value === tfVisitOption.dataset.doctorId;
         tfVisitOption.hidden = !canSelectTf;

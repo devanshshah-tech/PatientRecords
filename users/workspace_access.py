@@ -1,3 +1,5 @@
+from time import time
+
 from allauth.account import app_settings as account_settings
 from allauth.account.authentication import get_authentication_records
 from allauth.mfa.utils import is_mfa_enabled
@@ -5,10 +7,12 @@ from allauth.socialaccount.models import SocialAccount
 from django.conf import settings
 from django.http import Http404
 from django.core.exceptions import PermissionDenied
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import BigIntegerField, Exists, OuterRef, Q
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
+from .case_numbers import ANAND
 from .models import Hospital, HospitalAssignment, HospitalInvitation, HospitalMembership, PlatformAdministrator, Visit, VisitReviewGrant
 
 
@@ -105,7 +109,7 @@ def recent_admin_google_signin(request):
             or HospitalInvitation.pending().filter(email__in=accounts, role__in=(
                 HospitalMembership.Role.OWNER, HospitalMembership.Role.MANAGER)).exists()):
         return False
-    now = timezone.now().timestamp()
+    now = time()
     subjects = accounts.values()
     return any(entry.get('method') == 'socialaccount' and entry.get('provider') == 'google'
         and entry.get('uid') in subjects and isinstance(entry.get('at'), (float, int))
@@ -145,10 +149,16 @@ def platform_selected_hospital(request, hospital_id):
     return get_object_or_404(Hospital, pk=hospital_id, active=True)
 
 
+def uses_original_anand_capture(hospital):
+    return (hospital.legacy_capture_location == ANAND and hospital.legacy_drive_authorized
+            and settings.PHOTO_STORAGE == 'drive' and bool(settings.DRIVE_LOCATION_FOLDER_IDS.get(ANAND)))
+
+
 def clinical_membership(request, hospital_id):
-    if not settings.HOSPITAL_WORKSPACES_ENABLED:
-        raise Http404
     member = workspace_membership(request, hospital_id)
+    if not (settings.HOSPITAL_WORKSPACES_ENABLED
+            or (member.can_treat and uses_original_anand_capture(member.hospital))):
+        raise Http404
     if can_manage_staff(member) and not has_workspace_mfa(request):
         raise PermissionDenied
     return member
@@ -159,14 +169,21 @@ def can_review_hospital_visits(member):
 
 
 def allowed_visits(member):
-    visits = Visit.objects.filter(patient__hospital_id=member.hospital_id)
+    if uses_original_anand_capture(member.hospital):
+        visits = Visit.objects.filter(patient__hospital__isnull=True, patient__location=ANAND,
+                                      treating_doctor__hospital_id=member.hospital_id)
+    else:
+        visits = Visit.objects.filter(patient__hospital_id=member.hospital_id)
     if can_manage_staff(member) and member.review_all:
         return visits
     if not member.can_treat:
         return visits.none()
     now = timezone.now()
-    shared = VisitReviewGrant.objects.filter(visit__patient_id=OuterRef('patient_id'),
-        visit__event_id=OuterRef('event_id'), visit__visit_number=OuterRef('visit_number'),
+    shared = VisitReviewGrant.objects.alias(encounter_event=Coalesce(
+        'visit__event_id', 0, output_field=BigIntegerField())).filter(
+        visit__patient_id=OuterRef('patient_id'),
+        encounter_event=Coalesce(OuterRef('event_id'), 0, output_field=BigIntegerField()),
+        visit__visit_number=OuterRef('visit_number'),
         visit__treating_doctor_id=OuterRef('treating_doctor_id'), grantee=member,
         revoked_at__isnull=True, expires_at__gt=now)
     return visits.filter(Q(treating_doctor=member) | Exists(shared))

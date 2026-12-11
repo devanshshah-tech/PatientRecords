@@ -42,7 +42,7 @@ class MembershipForm(forms.ModelForm):
         labels = {'clinical_name': 'Name in the treating doctor dropdown',
                   'can_treat': 'Treat patients', 'review_all': 'Review all hospital visits'}
 
-    def __init__(self, *args, is_owner, **kwargs):
+    def __init__(self, *args, is_owner, is_self=False, **kwargs):
         super().__init__(*args, **kwargs)
         current_role = self.instance.role
         staff_roles = (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.INTERN)
@@ -55,6 +55,8 @@ class MembershipForm(forms.ModelForm):
         if not is_owner:
             for name in ('role', 'can_treat'):
                 self.fields[name].disabled = True
+        if is_self:
+            self.fields['active'].disabled = True
 
     def clean(self):
         data = super().clean()
@@ -185,7 +187,7 @@ class HospitalCaptureForm(PatientDetailsForm):
     assignment = forms.ModelChoiceField(queryset=HospitalAssignment.objects.none(), label='Treating doctor',
                                         empty_label='Choose a doctor and OPD or camp')
 
-    def __init__(self, *args, member, **kwargs):
+    def __init__(self, *args, member, original_capture=False, **kwargs):
         super().__init__(*args, **kwargs)
         assignments = capture_assignments(member).select_related('event', 'doctor__user').order_by(
             'doctor__clinical_name', 'doctor__user__first_name', 'doctor__user__last_name', 'event__name', 'pk')
@@ -199,6 +201,11 @@ class HospitalCaptureForm(PatientDetailsForm):
         if member.can_treat:
             for field in ('name_of_intern', 'roll_number', 'academic_year'):
                 self.fields.pop(field)
+            if original_capture or not assignments.exists():
+                self.fields.pop('assignment')
+            else:
+                self.fields['assignment'].required = False
+                self.fields['assignment'].empty_label = 'Regular visit'
 
 
 class VisitShareForm(forms.Form):

@@ -13,7 +13,7 @@ from django.utils import timezone
 from .case_numbers import ANAND, TF, normalize_case_number, folder_words
 from .access import can_review, can_submit
 from .models import Patient, Visit, Photo, AuditEvent, Hospital, HospitalMembership, HospitalDriveConnection
-from .workspace_access import capture_assignments, treating_doctors
+from .workspace_access import capture_assignments, treating_doctors, uses_original_anand_capture
 from .workspace_drive import HospitalDriveStorage, RevokedHospitalDriveGrant
 
 
@@ -98,19 +98,34 @@ def save_submission(user, details, photos, *, membership=None):
         details['previous_opd_number'] = normalize_case_number(details['previous_opd_number'], strict=True)
     location = TF if details.get('tf_shift') else ANAND
     assignment = details.pop('assignment', None)
-    legacy_doctor_id = getattr(details.pop('treating_doctor', None), 'pk', None)
-    hospital = membership.hospital if membership else None
+    doctor_id = getattr(details.pop('treating_doctor', None), 'pk', None)
+    event_id = None
+    original_clinician = membership is not None and membership.can_treat and uses_original_anand_capture(membership.hospital)
+    hospital = membership.hospital if membership and not original_clinician else None
     location_fields = {'hospital': hospital, 'location': location} if hospital is None else {'hospital': hospital}
     written = []
     try:
         with transaction.atomic():
             drive = None
-            if hospital:
+            if membership:
                 membership = HospitalMembership.objects.select_for_update(of=('self',)).filter(
                     pk=membership.pk, user=user, active=True, hospital__active=True).first()
-                assignment = (capture_assignments(membership).select_for_update(of=('self',))
-                              .filter(pk=assignment.pk).first()) if membership and assignment else None
-                if assignment is None:
+                if membership is None:
+                    raise ValidationError('Your access has expired or been revoked.')
+                if original_clinician:
+                    if not (membership.can_treat and uses_original_anand_capture(membership.hospital) and location == ANAND):
+                        raise ValidationError('Your original Anand capture access is unavailable.')
+                    doctor_id = membership.pk
+                elif not settings.HOSPITAL_WORKSPACES_ENABLED:
+                    raise ValidationError('Workspace capture is unavailable.')
+                elif assignment is not None:
+                    assignment = capture_assignments(membership).select_for_update(of=('self',)).filter(pk=assignment.pk).first()
+                    if assignment is None:
+                        raise ValidationError('Your rotation has ended or been revoked.')
+                    doctor_id, event_id = assignment.doctor_id, assignment.event_id
+                elif membership.can_treat:
+                    doctor_id = membership.pk
+                else:
                     raise ValidationError('Your rotation has ended or been revoked.')
                 if membership.can_treat:
                     details['name_of_intern'] = ''
@@ -119,14 +134,14 @@ def save_submission(user, details, photos, *, membership=None):
                     raise ValidationError('Your access has expired or been revoked.')
                 anand = Hospital.objects.defer('logo').filter(legacy_capture_location=ANAND).first()
                 if anand is not None:
-                    legacy_doctor_id = legacy_doctor_id or anand.default_doctor_id
+                    doctor_id = doctor_id or anand.default_doctor_id
                     doctor = treating_doctors(anand).select_for_update(of=('self',)).filter(
-                        pk=legacy_doctor_id).only('pk').first()
+                        pk=doctor_id).only('pk').first()
                     if doctor is None:
                         raise ValidationError('Choose an active treating doctor.')
                     if location == TF and (can_review(user) or doctor.pk != anand.legacy_tf_doctor_id):
                         raise ValidationError('Tribhuvandas Foundation is available only for the authorized treating doctor.')
-                elif legacy_doctor_id is not None:
+                elif doctor_id is not None:
                     raise ValidationError('The treating doctor list changed. Reload the form and try again.')
             if not details.get('consent_confirmed'):
                 raise ValidationError('Patient consent is required.')
@@ -135,9 +150,8 @@ def save_submission(user, details, photos, *, membership=None):
             if existing:
                 if (existing.submitted_by_id != user.pk or existing.patient.patient_id != details['patient_id']
                         or (hospital is None and (existing.patient.location != location
-                                                 or existing.treating_doctor_id not in (None, legacy_doctor_id)))
-                        or (assignment and (existing.event_id != assignment.event_id
-                                            or existing.treating_doctor_id != assignment.doctor_id))):
+                                                 or existing.treating_doctor_id not in (None, doctor_id)))
+                        or (hospital and (existing.event_id != event_id or existing.treating_doctor_id != doctor_id))):
                     raise ValidationError('Invalid submission identifier.')
                 return existing
             # Serialize same-location Drive folder creation across different patients.
@@ -152,9 +166,8 @@ def save_submission(user, details, photos, *, membership=None):
             existing = matching_submission.first()
             if existing:
                 if (existing.submitted_by_id != user.pk or existing.patient_id != patient.pk
-                        or (hospital is None and existing.treating_doctor_id not in (None, legacy_doctor_id))
-                        or (assignment and (existing.event_id != assignment.event_id
-                                            or existing.treating_doctor_id != assignment.doctor_id))):
+                        or (hospital is None and existing.treating_doctor_id not in (None, doctor_id))
+                        or (hospital and (existing.event_id != event_id or existing.treating_doctor_id != doctor_id))):
                     raise ValidationError('Invalid submission identifier.')
                 return existing
             size = sum(len(photo) for photo in photos)
@@ -167,7 +180,7 @@ def save_submission(user, details, photos, *, membership=None):
             clinic_timezone = ZoneInfo(hospital.time_zone if hospital else 'Asia/Kolkata')
             clinic_day = timezone.localdate(submitted_at, clinic_timezone)
             start = datetime.combine(clinic_day, time.min, clinic_timezone)
-            same_encounter = visits.filter(event=assignment.event, treating_doctor=assignment.doctor) if assignment else visits
+            same_encounter = visits.filter(event_id=event_id, treating_doctor_id=doctor_id) if hospital else visits
             same_day_number = (same_encounter.filter(created_at__gte=start, created_at__lt=start + timedelta(days=1),
                 visit_number__isnull=False).order_by('visit_number').values_list('visit_number', flat=True).first())
             if same_day_number is None:
@@ -186,8 +199,7 @@ def save_submission(user, details, photos, *, membership=None):
                     raise ValidationError('Photo storage is unavailable. Ask your hospital administrator to connect Google Drive.')
                 storage = HospitalDriveStorage(drive)
             visit = Visit.objects.create(patient=patient, submitted_by=user, consent_confirmed=True,
-                event_id=assignment.event_id if assignment else None,
-                treating_doctor_id=assignment.doctor_id if assignment else legacy_doctor_id,
+                event_id=event_id, treating_doctor_id=doctor_id,
                 visit_number=visit_number, created_at=submitted_at, patient_folder_name=patient_folder,
                 submission_id=details['submission_id'],
                 opd_number=details['opd_number'], case_year=details['case_year'],
@@ -202,7 +214,8 @@ def save_submission(user, details, photos, *, membership=None):
                     photo.image.save('capture.jpg', ContentFile(data), save=False)
                     written.append((photo.image.storage, photo.image.name))
                 photo.save()
-            AuditEvent.objects.create(actor=user, hospital=hospital, action='submission', object_id=str(visit.pk))
+            AuditEvent.objects.create(actor=user, hospital=membership.hospital if membership else None,
+                                      action='submission', object_id=str(visit.pk))
             return visit
     except Exception as error:
         if isinstance(error, RevokedHospitalDriveGrant):
@@ -216,6 +229,6 @@ def save_submission(user, details, photos, *, membership=None):
             existing = Visit.objects.filter(submission_id=details['submission_id'], submitted_by=user,
                 patient__hospital__isnull=True, patient__patient_id=details['patient_id'],
                 patient__location=location).first()
-            if existing and existing.treating_doctor_id in (None, legacy_doctor_id):
+            if existing and existing.treating_doctor_id in (None, doctor_id):
                 return existing
         raise

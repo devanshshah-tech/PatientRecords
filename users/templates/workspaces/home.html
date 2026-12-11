@@ -5,7 +5,6 @@
   <h1>{{ hospital.name }}</h1>
   {% if member %}<p>{{ member.get_role_display }}</p>
   {% elif from_platform %}<p>Platform administrator{% if can_review_visits %} · Read-only clinical access{% endif %}</p>{% endif %}
-  {% if clinical_unavailable %}<p>Your doctor access is active. Clinical tools for this workspace are currently disabled.</p>{% endif %}
   <div class="actions">
     {% if from_platform %}<a class="button secondary" href="{% url 'platform_hospitals' %}">Back to manage hospitals</a>{% endif %}
     {% if choose_hospital %}<a class="button secondary" href="{% url 'workspace_list' %}">Choose hospital</a>

@@ -25,7 +25,7 @@ from .services import compress_photos, open_photo, photo_thumbnail, save_submiss
 from .workspace_access import (
     active_memberships, allowed_visits, can_manage_staff, can_review_hospital_visits, capture_assignments, clinical_membership,
     platform_selected_hospital, platform_status,
-    workspace_display_role,
+    uses_original_anand_capture, workspace_display_role,
 )
 from .workspace_forms import AnandCaptureForm, HospitalCaptureForm
 from .identity import display_name, display_role
@@ -262,11 +262,13 @@ def visit_detail(request, visit_id, hospital_id=None):
 @require_http_methods(['GET', 'POST'])
 def submit_patient_details(request, hospital_id=None):
     member = clinical_membership(request, hospital_id) if hospital_id is not None else None
-    if (member and not capture_assignments(member).exists()) or (member is None and not can_submit(request.user)):
+    if (member and not member.can_treat and not capture_assignments(member).exists()) or (
+            member is None and not can_submit(request.user)):
         raise PermissionDenied('Your submission access is not active. Contact your administrator.')
     post = request.POST if request.method == 'POST' else None
+    original_capture = member is not None and member.can_treat and uses_original_anand_capture(member.hospital)
     if member:
-        form = HospitalCaptureForm(post, member=member)
+        form = HospitalCaptureForm(post, member=member, original_capture=original_capture)
     else:
         anand = Hospital.objects.defer('logo').filter(legacy_capture_location=ANAND).first()
         form = AnandCaptureForm(post, hospital=anand, user=request.user) if anand else PatientDetailsForm(post)
@@ -285,7 +287,8 @@ def submit_patient_details(request, hospital_id=None):
             if 'application/json' in request.headers.get('Accept', ''):
                 return JsonResponse({'redirect_url': destination}, status=201)
             return redirect(destination)
-    ready = not member or member.hospital.drive_connections.filter(state=HospitalDriveConnection.State.CONNECTED).exists()
+    ready = (not member or original_capture
+             or member.hospital.drive_connections.filter(state=HospitalDriveConnection.State.CONNECTED).exists())
     return render(request, 'patient_form.html', {'form': form, 'uploads_enabled': settings.CLINICAL_UPLOADS_ENABLED and ready,
         'workspace_storage_ready': ready,
         **clinical_navigation(member.hospital if member else None)})
@@ -298,10 +301,14 @@ def submission_success(request, submission_id, hospital_id=None):
     member = clinical_membership(request, hospital_id) if hospital_id is not None else None
     if member is None and not can_submit(request.user):
         raise PermissionDenied
-    visit = get_object_or_404(Visit.objects.select_related('patient'),
-        submission_id=submission_id, submitted_by=request.user, patient__hospital_id=hospital_id)
-    if member and not capture_assignments(member).filter(event_id=visit.event_id,
-            doctor_id=visit.treating_doctor_id).exists():
+    visits = Visit.objects.select_related('patient')
+    if member and member.can_treat:
+        visits = allowed_visits(member).filter(treating_doctor=member).select_related('patient')
+    else:
+        visits = visits.filter(patient__hospital_id=hospital_id)
+    visit = get_object_or_404(visits, submission_id=submission_id, submitted_by=request.user)
+    if member and not member.can_treat and not capture_assignments(member).filter(
+            event_id=visit.event_id, doctor_id=visit.treating_doctor_id).exists():
         raise PermissionDenied
     return render(request, 'submission_success.html', {'visit': visit,
         'photo_count': visit.photos.count(), 'can_review': can_review_hospital_visits(member)
@@ -324,8 +331,7 @@ def comparison(request, hospital_id=None):
     form_class = HospitalComparisonForm if hospital else ComparisonLookupForm
     lookup_form = form_class(lookup_data, initial={'location': ANAND})
     if searched and lookup_form.is_valid():
-        patient = Patient.objects.filter(hospital=hospital, pk__in=scope.values('patient_id'),
-                                         **lookup_form.cleaned_data).first()
+        patient = Patient.objects.filter(pk__in=scope.values('patient_id'), **lookup_form.cleaned_data).first()
         if patient:
             photos = (Photo.objects.filter(visit__patient=patient, visit__in=scope).select_related('visit__event').defer('thumbnail')
                 .annotate(clinic_day=TruncDate('visit__created_at', tzinfo=clinic_zone))
