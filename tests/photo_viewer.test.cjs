@@ -99,6 +99,28 @@ test('opens originals on a hospital-scoped photo route', () => {
   assert.equal(b.open().prevented, true);
   assert.equal(b.image.src, b.link.path);
 });
+test('opens My visits photos in place with zoom, fit, rotation, and Escape', () => {
+  const b = browser();
+  b.link.path = '/workspaces/22222222-2222-4222-8222-222222222222/my-visits' + b.link.path;
+  const dialog = b.ids['photo-viewer'];
+  assert.equal(b.open().prevented, true);
+  assert.equal(dialog.open, true);
+  assert.equal(b.image.src, b.link.path);
+  b.image.emit('load');
+  b.ids['photo-zoom-in'].emit('click');
+  b.ids['photo-zoom-in'].emit('click');
+  b.ids['photo-zoom-out'].emit('click');
+  assert.equal(b.ids['photo-zoom-level'].textContent, '150%');
+  b.ids['photo-rotate-left'].emit('click');
+  assert.match(b.image.style.transform, /rotate\(270deg\)/);
+  b.ids['photo-rotate-right'].emit('click');
+  b.ids['photo-fit'].emit('click');
+  assert.equal(b.image.style.transform, 'translate(0px, 0px) rotate(0deg) scale(1)');
+  dialog.emit('cancel');
+  assert.equal(dialog.open, false);
+  assert.equal(b.image.src, undefined);
+  assert.equal(b.link.focusOptions.preventScroll, true);
+});
 test('external and modified links retain normal navigation', () => {
   const b = browser(); b.link.path = 'https://external.example/photos/11111111-1111-4111-8111-111111111111/';
   assert.equal(b.open().prevented, undefined); assert.equal(b.image.src, undefined);

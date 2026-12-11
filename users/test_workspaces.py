@@ -335,14 +335,21 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(home, 'Original records')
         dashboard = self.client.get(reverse('hospital_clinical_dashboard', args=[hospital]))
         self.assertContains(dashboard, reverse('workspace_recent_visits', args=[hospital]))
-        for response in (self.client.get(recent), self.client.post(search, {'patient_id': '1'})):
+        recent_page = self.client.get(recent)
+        for response in (recent_page, self.client.post(search, {'patient_id': '1'})):
             self.assertContains(response, 'My own visit')
             self.assertContains(response, 'Shared visit')
             self.assertNotContains(response, 'Hospital-wide visit')
         detail = reverse('personal_visit_detail', args=[hospital, own.pk])
+        self.assertContains(recent_page, f'href="{detail}?recent=1&amp;')
+        original = reverse('personal_private_photo', args=[hospital, own_photo.pk])
         thumbnail = reverse('personal_private_thumbnail', args=[hospital, own_photo.pk])
-        response = self.client.get(detail)
+        response = self.client.get(f'{detail}?recent=1&{recent_page.context["date_query"]}&page=1')
+        self.assertContains(response, f'href="{original}" data-photo-viewer')
         self.assertContains(response, thumbnail)
+        self.assertContains(response, 'id="photo-viewer"')
+        self.assertContains(response, 'users/photo_viewer.js')
+        self.assertContains(response, 'Back to recent visits')
         self.assertContains(response, f'href="{reverse("index")}"')
         self.assertEqual(self.client.get(thumbnail).status_code, 200)
         for route, pk in (
