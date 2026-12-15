@@ -190,3 +190,7 @@ Repaired #8 by updating the django-allauth lock entry to 65.20.1, installing tha
 The website, capture form, staff tools, Django admin, and privacy policy use Assistant. Migration `0012` renames persisted grants, permissions, roles, rotation links, and structured visit and setup audit fields in place. The migration test verifies grant dates, direct and group permissions, rotation links, and photo references in both directions. Its first run used an outdated content-type model state in the fixture. Including the applied Django auth and content-types migrations corrected the fixture.
 
 All 101 Django tests passed on a local PostgreSQL 17 instance with synthetic data. SQLite passed 99 tests with two PostgreSQL-only skips. The Django build and all 24 browser-script tests passed. This verification did not use production data or modify production.
+
+## Organization Records release
+
+The Windows and PostgreSQL application checks passed on the initial release candidate. The PostgreSQL job failed its dependency audit because Django 5.2.18 had newly reported advisories. Updated the declared dependency and lockfile to the patched Django 5.2.20 release and reran the release checks.
