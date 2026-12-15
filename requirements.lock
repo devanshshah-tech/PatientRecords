@@ -9,7 +9,7 @@ charset-normalizer==3.5.2
 colorama==0.4.6
 cryptography==50.0.2
 dj-database-url==3.1.2
-django==5.2.18
+django==5.2.20
 django-allauth==65.23.0
 django-storages==1.14.6
 fido2==2.3.0
