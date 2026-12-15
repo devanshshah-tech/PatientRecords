@@ -332,7 +332,7 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(home, f'href="{recent}"')
         self.assertContains(home, f'href="{search}"')
         self.assertContains(home, f'href="{reverse("doctor_search")}"')
-        self.assertContains(home, 'Original records')
+        self.assertContains(home, '<summary>Organization Records</summary>')
         dashboard = self.client.get(reverse('hospital_clinical_dashboard', args=[hospital]))
         self.assertContains(dashboard, reverse('workspace_recent_visits', args=[hospital]))
         recent_page = self.client.get(recent)
