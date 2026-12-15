@@ -102,6 +102,33 @@
     display: none;
 }
 
+.image-viewer-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+}
+.image-viewer-body .image-viewer-stage {
+    min-width: 0;
+}
+.image-viewer-nav {
+    align-self: center;
+    flex: none;
+    width: 44px;
+    padding: 0;
+    margin-inline: clamp(.15rem, 1vw, .65rem);
+    background: #1d6b58;
+    color: #fff;
+    border-color: #80b7a6;
+    font-size: 1.35rem;
+}
+.image-viewer-nav[hidden] {
+    display: none;
+}
+.image-viewer-nav[aria-disabled="true"] {
+    opacity: .55;
+    cursor: default;
+}
+
 .theme-control:not([hidden]) {
     display: flex;
     align-items: center;

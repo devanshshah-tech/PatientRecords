@@ -8,7 +8,7 @@
   <form method="post">{% csrf_token %}{{ form.as_p }}<button>Search records</button></form>
 </section>
 {% if searched %}<section class="card"><h2>Matching visits</h2>
-  {% for group in patient_groups %}<section class="card">
+  {% for group in patient_groups %}<section class="card" data-photo-gallery>
     <h2>{{ group.name }} · {{ group.patient.patient_id }} ({{ hospital.name|default:group.patient.get_location_display }})</h2>
     <form method="post" action="{{ compare_url }}">
       {% csrf_token %}

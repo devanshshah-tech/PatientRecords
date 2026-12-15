@@ -8,9 +8,12 @@
   const minus = get('photo-zoom-out'), plus = get('photo-zoom-in'), fit = get('photo-fit');
   const left = get('photo-rotate-left'), right = get('photo-rotate-right');
   const level = get('photo-zoom-level'), close = get('photo-viewer-close');
+  const previous = get('photo-viewer-previous'), next = get('photo-viewer-next');
+  const position = get('photo-viewer-position');
   const originalPhotoPath = /^\/(?:workspaces\/[0-9a-f-]{36}\/(?:my-visits\/)?)?photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/i;
   let zoom = 1, rotation = 0, x = 0, y = 0, width = 0, height = 0, loaded = false;
   let opener = null, overflow = '', drag = null;
+  let photos = [], photoIndex = 0;
   function render() {
     const maxX = Math.max(0, (width * zoom - stage.clientWidth) / 2);
     const maxY = Math.max(0, (height * zoom - stage.clientHeight) / 2);
@@ -47,6 +50,22 @@
     if (previous && stage.hasPointerCapture(previous.id)) stage.releasePointerCapture(previous.id);
     stage.classList.remove('is-dragging');
   }
+  function showPhoto(index) {
+    const photo = photos[index];
+    if (!photo) return;
+    photoIndex = index;
+    stopDrag();
+    zoom = 1; rotation = 0; x = 0; y = 0; width = 0; height = 0; loaded = false;
+    image.hidden = true;
+    caption.textContent = photo.dataset.caption || '';
+    status.textContent = 'Loading photograph…';
+    previous.hidden = next.hidden = position.hidden = photos.length < 2;
+    previous.setAttribute('aria-disabled', String(index === 0));
+    next.setAttribute('aria-disabled', String(index === photos.length - 1));
+    position.textContent = `Photo ${index + 1} of ${photos.length}`;
+    render();
+    image.src = photo.getAttribute('href');
+  }
   document.addEventListener('click', event => {
     const link = event.target.closest('[data-photo-viewer]');
     if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -55,15 +74,13 @@
     event.preventDefault();
     if (dialog.open) return;
     opener = link;
+    const gallery = link.closest('[data-photo-gallery]');
+    photos = gallery ? Array.from(gallery.querySelectorAll('[data-photo-viewer]'))
+      .filter(photo => originalPhotoPath.test(photo.getAttribute('href'))) : [link];
     overflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
-    zoom = 1; rotation = 0; x = 0; y = 0; loaded = false;
-    image.hidden = true;
-    caption.textContent = link.dataset.caption || '';
-    status.textContent = 'Loading photograph…';
-    render();
     dialog.showModal();
-    image.src = path;
+    showPhoto(photos.indexOf(link));
   });
   image.addEventListener('load', () => {
     if (!dialog.open || !image.naturalWidth || !image.naturalHeight) return;
@@ -91,6 +108,8 @@
   left.addEventListener('click', () => rotate(-90));
   right.addEventListener('click', () => rotate(90));
   fit.addEventListener('click', () => { x = 0; y = 0; changeZoom(1); });
+  previous.addEventListener('click', () => showPhoto(photoIndex - 1));
+  next.addEventListener('click', () => showPhoto(photoIndex + 1));
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => { event.preventDefault(); dialog.close(); });
   dialog.addEventListener('close', () => {
@@ -101,6 +120,7 @@
     document.documentElement.style.overflow = overflow;
     if (opener) opener.focus({preventScroll: true});
     opener = null;
+    photos = [];
   });
   stage.addEventListener('pointerdown', event => {
     if (!loaded || zoom <= 1 || drag || event.button !== 0) return;
@@ -124,6 +144,9 @@
       if (event.key === '+' || event.key === '=') changeZoom(zoom + 0.5);
       else if (event.key === '-') changeZoom(zoom - 0.5);
       else if (event.key === '0') { x = 0; y = 0; changeZoom(1); }
+      else if (zoom === 1 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        showPhoto(photoIndex + (event.key === 'ArrowLeft' ? -1 : 1));
+      }
       else {
         x += event.key === 'ArrowLeft' ? 50 : event.key === 'ArrowRight' ? -50 : 0;
         y += event.key === 'ArrowUp' ? 50 : event.key === 'ArrowDown' ? -50 : 0;
