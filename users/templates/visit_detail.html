@@ -1,7 +1,7 @@
 {% extends 'base_entrance.html' %}
 {% block title %}Visit details | {{ app_name }}{% endblock %}
 {% block content %}
-<section class="card">
+<section class="card" data-photo-gallery>
   <p class="eyebrow">Doctor workspace · Single visit</p>
   <h1>{{ visit.details.name_of_patient }}</h1>
   <p>UHID / Case No.: {{ visit.patient.patient_id }} &middot; {{ hospital.name|default:visit.patient.get_location_display }} &middot; Visit {{ visit.visit_number }}</p>

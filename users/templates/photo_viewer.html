@@ -1,7 +1,11 @@
 {% load static %}
 <dialog id="photo-viewer" class="image-viewer" aria-labelledby="photo-viewer-title" aria-describedby="photo-viewer-help">
   <div class="image-viewer-toolbar">
-    <div><h2 id="photo-viewer-title">Photograph</h2><p id="photo-viewer-caption"></p></div>
+    <div>
+      <h2 id="photo-viewer-title">Photograph</h2>
+      <p id="photo-viewer-caption"></p>
+      <p id="photo-viewer-position" aria-live="polite" hidden></p>
+    </div>
     <div class="image-viewer-controls">
       <button type="button" id="photo-zoom-out" aria-label="Zoom out">&minus;</button>
       <output id="photo-zoom-level" aria-live="polite" aria-label="Zoom level">100%</output>
@@ -12,10 +16,14 @@
       <button type="button" id="photo-viewer-close" aria-label="Close image viewer" autofocus>&times;</button>
     </div>
   </div>
-  <div id="photo-viewer-stage" class="image-viewer-stage" tabindex="0" aria-label="Zoomed photograph. Drag or use arrow keys to move.">
-    <img id="photo-viewer-image" alt="Expanded clinical photograph" draggable="false" hidden>
-    <p id="photo-viewer-status" role="status" aria-live="polite"></p>
+  <div class="image-viewer-body">
+    <button type="button" id="photo-viewer-previous" class="image-viewer-nav" aria-label="Previous photograph" hidden>&larr;</button>
+    <div id="photo-viewer-stage" class="image-viewer-stage" tabindex="0" aria-label="Photograph. Drag or use arrow keys to pan when zoomed.">
+      <img id="photo-viewer-image" alt="Expanded clinical photograph" draggable="false" hidden>
+      <p id="photo-viewer-status" role="status" aria-live="polite"></p>
+    </div>
+    <button type="button" id="photo-viewer-next" class="image-viewer-nav" aria-label="Next photograph" hidden>&rarr;</button>
   </div>
-  <p id="photo-viewer-help">Use + and &minus; to zoom. Drag to move around the zoomed photo. Use X or Escape to close.</p>
+  <p id="photo-viewer-help">Use + and &minus; to zoom. Left and right arrows browse at Fit image and pan when zoomed. Press Escape to close.</p>
 </dialog>
 <script src="{% static 'users/photo_viewer.js' %}" defer></script>
