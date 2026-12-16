@@ -2,15 +2,21 @@
 {% load clinical_urls %}
 {% block title %}Find patient records{% endblock %}
 {% block content %}
-<section class="card"><p class="eyebrow">{% if organization %}Organization Records{% elif personal_review %}My visits &middot; {{ hospital.name }}{% else %}Doctor workspace{% endif %}</p><h1>Find patient records</h1>
-  <a class="button secondary" href="{{ home_url }}">Back to home</a>
-  <p>Search using a UHID / Case No., patient name, Aadhar/ABHA ID, case year or diagnosis. IDs and case years match exactly; names and diagnoses accept partial text. Searches are combined.</p>
-  <form method="post">{% csrf_token %}{{ form.as_p }}<button>Search records</button></form>
+<section class="card">
+  <div class="records-heading">
+    <div>
+      <h1>Find patient records</h1>
+      <p class="records-context">{% if organization %}Organization Records{% elif personal_review %}My visits &middot; {{ hospital.name }}{% else %}Doctor workspace{% endif %}</p>
+    </div>
+    <a class="button secondary" href="{{ home_url }}">Back to home</a>
+  </div>
+  <p class="records-intro">Search using a UHID / Case No., patient name, Aadhar/ABHA ID, case year or diagnosis. IDs and case years match exactly; names and diagnoses accept partial text. Searches are combined.</p>
+  <form method="post" class="records-filters">{% csrf_token %}{{ form.as_p }}<button>Search records</button></form>
 </section>
 {% if searched %}<section class="card"><h2>Matching visits</h2>
   {% for doctor, groups in doctor_sections.items %}
   {% if organization %}<h3>{{ doctor|default:"No treating doctor recorded" }}</h3>{% endif %}
-  {% for group in groups %}<section class="card" data-photo-gallery>
+  {% for group in groups %}<section class="records-patient" data-photo-gallery>
     <h2>{{ group.name }} · {{ group.patient.patient_id }} ({% if show_locations %}{{ group.patient.get_location_display }}{% else %}{{ hospital.name }}{% endif %})</h2>
     <form method="post" action="{{ compare_url }}">
       {% csrf_token %}
@@ -20,9 +26,9 @@
       {% for field in comparison_search_form %}{{ field.as_hidden }}{% endfor %}
       <button>Compare across visits</button>
     </form>
-    {% for visit in group.visits %}<article class="photo-card">
+    {% for visit in group.visits %}<article class="records-visit">
     <h3>Visit {{ visit.visit_number }} · {{ visit.created_at|date:'d M Y, H:i' }}</h3>
-    <p>{{ visit.created_at|date:'d M Y, H:i' }} · Age at visit: {{ visit.details.age }}{% if visit.details.opd_number %} · Aadhar/ABHA ID: {{ visit.details.opd_number }}{% endif %} · Case year: {{ visit.details.case_year }}<br>{{ visit.details.diagnosis }}</p>
+    <p>Age at visit: {{ visit.details.age }}{% if visit.details.opd_number %} · Aadhar/ABHA ID: {{ visit.details.opd_number }}{% endif %} · Case year: {{ visit.details.case_year }}<br>{{ visit.details.diagnosis }}</p>
     <p>Assistant: {{ visit.details.name_of_assistant|default:"Not recorded" }}</p>
     <form method="post" action="{% clinical_url 'visit_detail' hospital visit.pk %}">
       {% csrf_token %}

@@ -47,27 +47,89 @@
 
 .photo-preview{display:block;cursor:zoom-in}.photo-preview img{display:block}.photo-preview:focus-visible{outline-offset:4px}
 .image-viewer{color-scheme:dark;--focus:#f1b95f;width:96vw;max-width:1400px;height:90vh;height:90dvh;max-height:none;padding:0;border:1px solid #526860;border-radius:14px;background:#10231e;color:#fff;overflow:hidden}.image-viewer[open]{display:flex;flex-direction:column}.image-viewer::backdrop{background:rgba(0,0,0,.82)}.image-viewer-toolbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:.8rem 1rem;border-bottom:1px solid #526860}.image-viewer-toolbar h2{margin:0;font-size:1.1rem}.image-viewer-toolbar p{margin:.2rem 0 0;font-size:.85rem}.image-viewer-controls{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.image-viewer-controls button{min-width:44px;min-height:44px;padding:.4rem .7rem;background:#1d6b58;color:#fff;border-color:#80b7a6}.image-viewer-controls output{min-width:3.5rem;text-align:center}.image-viewer-controls #photo-viewer-close{font-size:1.5rem;background:#fff;color:#17342f;border-color:#fff}.image-viewer-stage{position:relative;display:flex;align-items:center;justify-content:center;flex:1;min-height:0;overflow:hidden;touch-action:none;user-select:none}.image-viewer-stage.is-zoomed{cursor:grab}.image-viewer-stage.is-dragging{cursor:grabbing}#photo-viewer-image{display:block;flex:none;max-width:none;max-height:none;object-fit:contain;transform-origin:center;pointer-events:none;user-select:none}#photo-viewer-image[hidden]{display:none}#photo-viewer-status{position:absolute;max-width:32rem;padding:1rem;text-align:center}#photo-viewer-help{margin:0;padding:.6rem 1rem;border-top:1px solid #526860;font-size:.8rem;color:#d6e2dc}@media(max-width:600px){.image-viewer-toolbar{gap:.5rem}.image-viewer-toolbar>div:first-child{width:100%}.image-viewer-controls{width:100%}.image-viewer-controls #photo-viewer-close{margin-left:auto}}
+.records-heading {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .75rem 1.5rem;
+}
+.records-context {
+    margin: -.5rem 0 0;
+    color: var(--muted);
+    font-size: .9rem;
+}
+.records-intro {
+    max-width: 70ch;
+}
+.records-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    align-items: start;
+    gap: .75rem 1rem;
+}
+.records-filters > p {
+    min-width: 0;
+    margin: 0;
+}
+.records-filters > :is(button, .errorlist) {
+    grid-column: 1 / -1;
+}
+.records-filters > button {
+    justify-self: start;
+}
+.records-patient {
+    border-top: 1px solid var(--line);
+    padding-block: 1rem 1.5rem;
+}
+.records-patient h2,
+.records-visit h3,
+.comparison-visit h3 {
+    margin: 0 0 .5rem;
+    overflow-wrap: anywhere;
+}
+.records-visit {
+    border-top: 1px solid var(--line);
+    margin-top: 1rem;
+    padding-top: 1rem;
+}
+.records-visit p {
+    margin: .25rem 0 .5rem;
+}
+.records-visit .gallery {
+    margin-top: .75rem;
+}
 .comparison-visit {
-    border-top: 2px solid var(--line);
-    margin: 1rem 0;
+    border-top: 1px solid var(--line);
+    margin: 1.25rem 0;
+    padding-top: .75rem;
+}
+.comparison-visit time {
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
 }
 .comparison-photo {
     position: relative;
     cursor: pointer;
+    padding: .375rem;
 }
 .comparison-photo img {
     display: block;
 }
 .comparison-photo input[type=checkbox] {
     position: absolute;
-    top: 1rem;
-    right: 1rem;
+    top: .75rem;
+    right: .75rem;
     margin: 0;
     accent-color: var(--accent);
 }
 .comparison-photo:has(input:checked) {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+.comparison-photo:has(input:focus-visible) {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
 }
 .comparison-image {
     aspect-ratio: 1;
@@ -97,6 +159,13 @@
 .comparison-history summary {
     cursor: pointer;
     font-weight: 700;
+    min-height: 44px;
+    padding: .5rem .75rem;
+    border: 1px solid var(--field-border);
+    border-radius: 8px;
+}
+.comparison-history summary:hover {
+    background: var(--tint);
 }
 .comparison-history img[data-thumbnail]:not([src]) {
     display: none;

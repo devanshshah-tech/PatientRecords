@@ -4,7 +4,8 @@
 {% block title %}Compare patient photographs{% endblock %}
 {% block content %}
 <section class="card">
-  <p class="eyebrow">{% if organization %}Organization Records{% elif personal_review %}My visits &middot; {{ hospital.name }}{% else %}Doctor workspace{% endif %}</p><h1>Compare visits</h1>
+  <h1>Compare visits</h1>
+  <p class="records-context">{% if organization %}Organization Records{% elif personal_review %}My visits &middot; {{ hospital.name }}{% else %}Doctor workspace{% endif %}</p>
   <div class="actions">
     {% if return_recent_url %}<a class="button secondary" href="{{ return_recent_url }}">Back to recent visits</a>{% endif %}
     {% if return_visit_url %}
@@ -22,7 +23,7 @@
     <a class="button secondary" href="{{ search_url }}">Back to patient records</a>
     <a class="button secondary" href="{{ home_url }}">Back to home</a>
   </div>
-  <form method="post">{% csrf_token %}
+  <form method="post" class="records-filters">{% csrf_token %}
     {{ lookup_form.as_p }}
     {% include 'comparison_return_fields.html' %}
     {% if return_search_form %}
