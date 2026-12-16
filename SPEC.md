@@ -162,4 +162,6 @@ The shared header provides a CSRF-protected Sign out button on signed-in pages, 
 
 Hospital administrators who are their workspace's default treating doctor and have clinical access can open Recent visits and Find records and compare photos from My visits on the main page. This view follows their assignments and active shares through results, visit details, comparisons, and private images. The Clinical Dashboard retains hospital-wide review for administrators with that permission. Accounts with original clinical permissions can also open the original records from the Organization Records section on the main page.
 
+The configured Tribhuvandas Foundation visiting doctor can also review Foundation visits assigned to them in their Anand My visits view. Both sites keep separate patient cases and appear with their own location labels. Search and comparison use the location to distinguish patients with matching case numbers.
+
 Hospital administrators and delegated access managers can delete a suspended doctor or assistant membership after confirming. Delete applies to the selected hospital membership, revokes unused doctor or assistant invitations for that address, and records an audit event. Memberships referenced by clinical or rotation history remain suspended.

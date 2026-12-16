@@ -297,6 +297,53 @@ class HospitalWorkspaceTests(TestCase):
 
     @override_settings(HOSPITAL_WORKSPACES_ENABLED=False, PHOTO_STORAGE='drive',
                        DRIVE_LOCATION_FOLDER_IDS={'AnandHospital': 'synthetic-folder'})
+    def test_foundation_visits_are_private_to_the_configured_doctors_my_visits(self):
+        doctor = HospitalMembership.objects.get(hospital=self.anand, user=self.owner)
+        doctor.can_treat = doctor.review_all = True
+        doctor.save(update_fields=['can_treat', 'review_all'])
+        self.anand.legacy_capture_location = 'AnandHospital'
+        self.anand.legacy_drive_authorized = True
+        self.anand.legacy_tf_doctor = doctor
+        self.anand.save(update_fields=['legacy_capture_location', 'legacy_drive_authorized', 'legacy_tf_doctor'])
+        colleague = self.member(self.anand, self.user('foundation-colleague'), 'doctor')
+        anand = Patient.objects.create(patient_id='000001')
+        foundation = Patient.objects.create(patient_id='000001', location='TribhuvandasFoundation')
+        own, other = [
+            Visit.objects.create(patient=patient, submitted_by=colleague.user, treating_doctor=treating,
+                case_year='2026', consent_confirmed=True, visit_number=1, details={'name_of_patient': label})
+            for patient, treating, label in (
+                (foundation, doctor, 'Foundation synthetic case'), (anand, doctor, 'Anand synthetic case'))
+        ]
+        unrelated = Visit.objects.create(patient=foundation, submitted_by=colleague.user, treating_doctor=colleague,
+            case_year='2026', consent_confirmed=True, visit_number=2, details={'name_of_patient': 'Unrelated visit'})
+        photo = Photo.objects.create(visit=own, image='synthetic.jpg', thumbnail=b'thumbnail', size_bytes=1)
+        VisitReviewGrant.objects.create(visit=own, granted_by=doctor, grantee=colleague,
+            expires_at=timezone.now() + timedelta(days=1))
+        self.login(self.owner, mfa=True)
+        hospital = self.anand.pk
+        self.assertContains(self.client.get(reverse('personal_recent_visits', args=[hospital])),
+                            'Foundation synthetic case')
+        search = self.client.post(reverse('personal_doctor_search', args=[hospital]), {'patient_id': '1'})
+        self.assertEqual({group['patient'].pk for group in search.context['patient_groups']},
+                         {anand.pk, foundation.pk})
+        location_field = '<input type="hidden" name="location" value="TribhuvandasFoundation">'
+        self.assertContains(search, location_field)
+        detail = self.client.get(reverse('personal_visit_detail', args=[hospital, own.pk]))
+        self.assertContains(detail, location_field)
+        self.assertNotContains(detail, 'Share this visit')
+        comparison = self.client.post(reverse('personal_comparison', args=[hospital]),
+                                      {'patient_id': '1', 'location': 'TribhuvandasFoundation'})
+        self.assertEqual(comparison.context['patient'], foundation)
+        self.assertEqual(list(comparison.context['photos']), [photo])
+        self.assertContains(comparison, location_field)
+        thumbnail = reverse('personal_private_thumbnail', args=[hospital, photo.pk])
+        self.assertEqual(self.client.get(thumbnail).status_code, 200)
+        self.assertEqual(self.client.get(reverse('personal_visit_detail', args=[hospital, unrelated.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('workspace_visit_detail', args=[hospital, own.pk])).status_code, 404)
+        self.assertEqual(self.login(colleague.user, client=Client()).get(thumbnail).status_code, 404)
+
+    @override_settings(HOSPITAL_WORKSPACES_ENABLED=False, PHOTO_STORAGE='drive',
+                       DRIVE_LOCATION_FOLDER_IDS={'AnandHospital': 'synthetic-folder'})
     def test_default_treating_admin_home_links_review_only_assigned_and_shared_visits(self):
         admin = HospitalMembership.objects.get(user=self.owner, hospital=self.anand)
         admin.can_treat = admin.review_all = True

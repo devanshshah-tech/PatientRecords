@@ -12,7 +12,7 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from .case_numbers import ANAND
+from .case_numbers import ANAND, TF
 from .models import Hospital, HospitalAssignment, HospitalInvitation, HospitalMembership, PlatformAdministrator, Visit, VisitReviewGrant
 
 
@@ -168,9 +168,16 @@ def can_review_hospital_visits(member):
     return member.can_treat or (can_manage_staff(member) and member.review_all)
 
 
+def is_configured_foundation_doctor(member):
+    return uses_original_anand_capture(member.hospital) and member.pk == member.hospital.legacy_tf_doctor_id
+
+
 def allowed_visits(member, *, personal=False):
     if uses_original_anand_capture(member.hospital):
-        visits = Visit.objects.filter(patient__hospital__isnull=True, patient__location=ANAND,
+        locations = Q(patient__location=ANAND)
+        if personal and is_configured_foundation_doctor(member):
+            locations |= Q(patient__location=TF, treating_doctor=member)
+        visits = Visit.objects.filter(locations, patient__hospital__isnull=True,
                                       treating_doctor__hospital_id=member.hospital_id)
     else:
         visits = Visit.objects.filter(patient__hospital_id=member.hospital_id)
