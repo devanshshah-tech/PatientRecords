@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="522" viewBox="0 0 880 522" role="img" aria-labelledby="title description">
+  <title id="title">PROGNOS data connections</title>
+  <desc id="description">A browser uses HTTPS to reach Django on Render and Google handles sign-in. Django connects to Neon PostgreSQL over TLS, using a pooled URL for application traffic and a direct URL for migrations. Connected hospital workspaces store full photos in private Google Drive. Django checks access before delivering photos or thumbnails.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#487080"/>
+    </marker>
+    <style>
+      text { font-family: system-ui, sans-serif; fill: #17323b; }
+      .heading { font-size: 28px; font-weight: 700; }
+      .title { font-size: 20px; font-weight: 700; }
+      .detail { font-size: 16px; fill: #3e5760; }
+      .label { font-size: 15px; font-weight: 700; }
+      .code { font-family: ui-monospace, monospace; font-size: 14px; fill: #3e5760; }
+      .card { fill: #fff; stroke: #9cb6bf; }
+      .route { fill: none; stroke: #487080; stroke-width: 2; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="878" height="520" rx="19" fill="#f2f7f8" stroke="#a8bec5"/>
+  <text x="36" y="52" class="heading">Application and data connections</text>
+  <text x="36" y="78" class="detail">Production request traffic and database migrations</text>
+
+  <path class="route" d="M240 163H324"/>
+  <path class="route" d="M556 163H641"/>
+  <path class="route" d="M363 215V265H126V358"/>
+  <path class="route" d="M438 215V313H295V358" stroke-dasharray="6 4"/>
+  <path class="route" d="M514 215V265H654V358"/>
+  <text class="label" x="282" y="149" text-anchor="middle">HTTPS</text>
+  <text class="label" x="598" y="149" text-anchor="middle">OAuth</text>
+  <text class="label" x="142" y="252">Pooled TLS · app traffic</text>
+  <text class="label" x="270" y="300">Direct TLS · migrations</text>
+  <text class="label" x="531" y="252">Private Drive API</text>
+
+  <rect class="card" x="36" y="112" width="204" height="103" rx="10"/>
+  <text class="title" x="53" y="143">Staff browser</text>
+  <text class="detail" x="53" y="168">Capture and review</text>
+  <text class="detail" x="53" y="191">Photos via Django</text>
+
+  <rect x="324" y="112" width="232" height="103" rx="10" fill="#dcefe8" stroke="#7da894"/>
+  <text class="title" x="341" y="143">Django on Render</text>
+  <text class="detail" x="341" y="168">Access checks and records</text>
+  <text class="detail" x="341" y="191">Image handling and delivery</text>
+
+  <rect class="card" x="641" y="112" width="203" height="103" rx="10"/>
+  <text class="title" x="658" y="143">Google sign-in</text>
+  <text class="detail" x="658" y="168">Verifies Google</text>
+  <text class="detail" x="658" y="191">account identity</text>
+
+  <rect class="card" x="36" y="358" width="390" height="128" rx="10"/>
+  <text class="title" x="54" y="386">Neon PostgreSQL</text>
+  <text class="detail" x="54" y="412">Visits, permissions, photo references, thumbnails</text>
+  <text class="code" x="54" y="440">DATABASE_URL</text>
+  <text class="code" x="54" y="464">DATABASE_URL_UNPOOLED</text>
+  <text class="detail" x="281" y="440">App traffic</text>
+  <text class="detail" x="281" y="464">Migrations</text>
+
+  <rect class="card" x="464" y="358" width="380" height="128" rx="10"/>
+  <text class="title" x="482" y="386">Private Google Drive</text>
+  <text class="detail" x="482" y="412">Full photographs in connected workspaces</text>
+  <text class="detail" x="482" y="440">Django streams photos after checking access.</text>
+</svg>

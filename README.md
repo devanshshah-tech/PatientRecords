@@ -1,86 +1,81 @@
 # PROGNOS
 
-Django application for participating hospitals. Invited assistants capture clinical photographs with patient consent, and authorized doctors review records and compare photographs across visits. Photographs are stored privately; submissions never send clinical details or attachments to email.
+[![Application CI](https://github.com/devanshshah-tech/Prognos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/devanshshah-tech/Prognos/actions/workflows/ci.yml)
+[![Documentation CI](https://github.com/devanshshah-tech/Prognos/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/devanshshah-tech/Prognos/actions/workflows/docs.yml)
 
-Start with [SPEC.md](SPEC.md) for scope and launch gates, and [AGENTS.md](AGENTS.md) for engineering rules. Windows deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Storage decisions: [docs/STORAGE.md](docs/STORAGE.md).
+> **Clinical photography and follow-up records for hospitals.** Hospital teams document visits with patient consent, control who can review them, and compare photographs across follow-ups.
 
-Actual test evidence and remaining gates: [docs/VERIFICATION.md](docs/VERIFICATION.md).
+**[Open PROGNOS](https://prognos.bulkhead.cc/)** · **[Read the help center](https://devanshshah-tech.github.io/Prognos/)**
 
-## Product documentation
+## Clinical workflow
 
-The [PROGNOS help center](https://devanshshah-tech.github.io/Prognos/) is built from `website/docs/`. It follows Diátaxis and covers onboarding, day-to-day tasks, role permissions, and how visits and photos are handled. Use fictional records in examples. Operational notes in the root `docs/` directory are outside the Pages build.
+![PROGNOS workflow from Google sign-in and patient consent through photo capture and authorized review](website/docs/_assets/clinical-workflow.svg)
 
-With Node.js 24 and npm:
+- **Capture visits on a phone.** Choose a treating doctor and, where configured, an OPD or camp assignment. Record consent, preview the photos, and save the visit. Matching same-day retakes share a visit number and preserve both photo sets.
+- **Review and compare photos.** Find cases by UHID or case number, browse recent visits, and compare photos by date. Open thumbnails to zoom, pan, rotate, or move through the gallery.
+- **Share visits with a colleague.** Treating doctors can grant time-limited access to selected visits or all current visits they treat for that patient.
+- **Manage a hospital workspace.** Hospital administrators manage doctor and assistant access, configure treating doctors and rotations, and connect private Google Drive storage. Platform administrators provision hospital workspaces separately.
 
-```powershell
-cd website
-npm.cmd ci --ignore-scripts
-npm.cmd start
-npm.cmd run build
-```
+## Architecture and data connections
 
-The docs workflow checks pull requests and publishes docs changes from `main` through GitHub Pages. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** to enable publication.
+![PROGNOS on Render connects to Neon PostgreSQL over pooled and direct TLS connections and delivers photographs from private Google Drive](website/docs/_assets/data-connections.svg)
 
-## Local development (PowerShell)
+| Component | Stack | Responsibility |
+| --- | --- | --- |
+| Web application | Python, Django, Render | Validates and compresses uploads, strips image metadata, checks record and photo access, and renders visit and comparison pages. |
+| Records and thumbnails | PostgreSQL on Neon, psycopg | Stores visits, permissions, photo references, and thumbnails. The app uses a pooled TLS connection for requests and a direct TLS connection for migrations. |
+| Full photographs | Private Google Drive | Holds full photographs for connected hospital workspaces. Django checks access before serving full photos or thumbnails. |
+| Identity and roles | Google OAuth, Django allauth | Matches invited accounts and applies workspace permissions. Administrative access requires two-factor authentication. |
+| Delivery and documentation | GitHub Actions, Docusaurus, GitHub Pages | Checks the app on Windows and PostgreSQL and publishes the help center through its own workflow. |
 
-Use a currently patched Python 3.12 installation. Do not use real patient records in development.
+## Quickstart
+
+Use Python 3.12 and synthetic records. Run the PowerShell setup in a shell without PostgreSQL settings (`DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `DB_NAME`, or `DJANGO_DATABASE_UNPOOLED`) so Django uses local SQLite.
 
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.lock
+$env:DJANGO_LOAD_ENV_FILES = 'false'
 $env:DJANGO_DEBUG = 'true'
 .venv\Scripts\python.exe manage.py migrate
-.venv\Scripts\python.exe manage.py createsuperuser
 .venv\Scripts\python.exe manage.py runserver
 ```
 
-An existing `.venv` can be reused. Set Google OAuth client credentials in environment variables for assistant sign-in; configure the localhost callback `/accounts/google/login/callback/`. Copy `.env.example` to `.env.local` for local settings. The app loads `.env.local`, then `.env`, without overriding shell/service variables. Both real environment files are ignored by Git. Set `DJANGO_LOAD_ENV_FILES=false` to disable loading them.
+Open [localhost:8000](http://localhost:8000/). To use Django admin locally, first run `.venv\Scripts\python.exe manage.py createsuperuser`. To test Google sign-in, configure a development OAuth client with the callback `http://localhost:8000/accounts/google/login/callback/` and set the Google variables listed in [`.env.example`](.env.example). If you use `.env.local` for this configuration, enable local environment-file loading for that session.
 
-## Neon and npm commands
+## Checks and releases
 
-The app keeps Django's PostgreSQL backend and psycopg 3. Neon supplies pooled `DATABASE_URL` for normal application traffic and `DATABASE_URL_UNPOOLED` for migrations. URLs require TLS; server-side cursors and automatic prepared statements are disabled for pooler compatibility. Configure services in `neon.ts`; `neon deploy` applies database-service configuration and pulls secrets locally, not the Django website itself.
+With Python dependencies installed and Node.js available, run these from the repository root.
 
 ```powershell
-npm.cmd install
-npm.cmd run build
 npm.cmd test
-npm.cmd run test:camera
-npm.cmd run db:migrate
-npm.cmd start
+node --test tests/*.test.cjs
 ```
 
-`build` runs Django checks, migration consistency and static asset collection. `test` deliberately disables local dotenv loading and removes database URL overrides, so ordinary tests use an isolated SQLite database. `db:migrate` requires the direct URL. `start` runs Waitress on localhost port 8000 by default; a managed host sets `BIND_HOST=0.0.0.0` and `PORT`. Set `PATIENTRECORDS_PYTHON` if Python is not in `.venv` or on PATH.
+`npm.cmd test` runs the Django suites with isolated SQLite settings. [Application CI](.github/workflows/ci.yml) runs the Windows and PostgreSQL jobs. Render releases are triggered manually after verification.
 
-Project-scoped Neon MCP configuration uses OAuth and an explicit project scope, with no API key in Git. It may require an agent restart and browser authorization before MCP tools become available. CLI authentication is separate from MCP authorization.
+To work on the help center, use Node.js 24. From `website/`, run `npm.cmd ci --ignore-scripts`, then use `npm.cmd start` to preview or `npm.cmd run build` to verify links and generate the static site. The [docs workflow](.github/workflows/docs.yml) publishes from `main` when `website/` or the docs workflow changes. The public build uses `website/docs/` as its content source.
 
-See [docs/NEON.md](docs/NEON.md) for the linked project, service scope and live SQL/HTTP verification procedure.
+## Repository layout
 
-Admin login is `/admin/`. Add an assistant access record with their exact Google email and a reason; default expiry is one calendar year. Edit expiry to extend access for repeat exams, or revoke the grant. Expiry is checked on every submission, even for existing sessions. Never share accounts.
-
-For a semester roster, use **Invite semester assistants** on the Assistant Access admin list and paste one email per line. Existing grants are preserved; extensions and revocations are deliberate individual edits. Grant creation and modifications record an audit event.
-
-Give doctors the `users | patient | Can review patient photographs and compare visits` permission. To manage invitations, also grant staff status plus view/add/change AssistantAccess permissions; clinical permission alone does not grant admin access. Bootstrap a doctor via an assistant invitation for their first Google login, then assign the doctor permission. Superusers have all permissions; reserve them for administration.
-
-Doctor routes: `/doctor/` for search; `/doctor/compare/` for side-by-side photographs. Search accepts patient ID, name, OPD, case year, diagnosis. Assistants have no record browsing route. Images are streamed through an authorization check, never through public media URLs.
-
-Camera capture requires HTTPS except on localhost. The app does not save captures to the mobile gallery. A browser cannot prohibit screenshots or copying by a modified client. Test actual mobile browsers over HTTPS before launch.
-
-## Verification
-
-```powershell
-$env:DJANGO_DEBUG = 'true'
-.venv\Scripts\python.exe manage.py check
-.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
-.venv\Scripts\python.exe manage.py test users
-.venv\Scripts\python.exe manage.py collectstatic --noinput
-node --check static/users/camera.js
-node --test tests/camera.test.cjs
+```text
+patientrecords/     Django settings, database configuration, and routing
+users/              Clinical workflows, workspace roles, and private photo delivery
+static/users/       Camera, photo viewer, and comparison controls
+tests/              Browser JavaScript tests
+website/            Docusaurus help center and shared diagrams
+docs/               Runbooks and verification history
+.github/workflows/  Application checks and GitHub Pages deployment
 ```
 
-CI verifies SQLite on Windows and PostgreSQL on Linux, including concurrent quota reservations. It uses synthetic data and no live credentials, and is configured locally until pushed. GitHub Actions usage depends on your plan's available minutes; the workflow has timeouts and cancellation to limit waste. Deployment remains a manual gated release. Dependabot proposes dependency updates; merge only after checks and review.
+## Documentation
 
-Dependencies: `requirements.txt` lists intentional direct dependencies, `requirements.lock` pins their installed dependency closure for reproducible builds. Refresh the lock after reviewed upgrades, not from an unrelated environment's entire `pip freeze`.
+| Audience | Start here |
+| --- | --- |
+| Assistants, doctors, and hospital administrators | [PROGNOS help center](https://devanshshah-tech.github.io/Prognos/) with Explanation, How-to guides, Reference, and Tutorials |
+| Contributors | [Specification](SPEC.md), [engineering rules](AGENTS.md), and [verification history](docs/VERIFICATION.md) |
+| Operators | [Render setup](docs/RENDER_PREVIEW.md), [Neon setup](docs/NEON.md), [Drive setup](docs/GOOGLE_DRIVE_SETUP.md), and [deployment gates](SPEC.md#exit-criteria-clinical-production-launch) |
 
-## Launch status
+## License
 
-Development foundation, not yet a production deployment. Rotate every credential previously committed to settings; removal from the current file does not remove it from Git history. Existing mailbox records are not imported. Server capacity, real-device capture, clinical compression approval, S3 backend integration, PostgreSQL CI results, MFA, retention/deletion policy, backups/restore and load tests are launch gates. Database/file cleanup handles ordinary transaction failures; a process crash can leave orphan files, which require reconciliation before production.
+[MIT](LICENSE)

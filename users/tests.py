@@ -67,6 +67,10 @@ class ClinicalWorkflowTests(TestCase):
         self.assertContains(home, '<h1>PROGNOS</h1>')
         self.assertContains(home, 'propose a diagnosis')
         self.assertContains(home, reverse('privacy_policy'))
+        self.assertContains(
+            home, '<a href="https://devanshshah-tech.github.io/Prognos/" target="_blank" '
+            'rel="noopener noreferrer" aria-label="Help (opens in a new tab)">Help</a>', html=True,
+        )
         self.assertNotContains(home, 'Synthetic patient')
         policy = self.client.get(reverse('privacy_policy'))
         self.assertContains(policy, 'Google Drive')

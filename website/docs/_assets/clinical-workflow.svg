@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="588" viewBox="0 0 880 588" role="img" aria-labelledby="title description">
+  <title id="title">PROGNOS clinical workflow</title>
+  <desc id="description">Staff sign in, choose a hospital and treating doctor, confirm consent, and save photos. Capture is blocked without consent. Matching same-day retakes keep the visit number. Authorized clinicians can review and compare photos.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#487080"/>
+    </marker>
+    <style>
+      text { font-family: system-ui, sans-serif; fill: #17323b; }
+      .heading { font-size: 28px; font-weight: 700; }
+      .title { font-size: 20px; font-weight: 700; }
+      .detail { font-size: 16px; fill: #3e5760; }
+      .label { font-size: 15px; font-weight: 700; }
+      .step { fill: #fff; stroke: #9cb6bf; }
+      .route { fill: none; stroke: #487080; stroke-width: 2; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="878" height="586" rx="19" fill="#f2f7f8" stroke="#a8bec5"/>
+  <text x="36" y="52" class="heading">Capture and review a visit</text>
+  <text x="36" y="78" class="detail">Hospital staff and authorized reviewers</text>
+
+  <path class="route" d="M294 169V192"/>
+  <path class="route" d="M294 257V280"/>
+  <path class="route" d="M294 345V384"/>
+  <path class="route" d="M294 449V472"/>
+  <path class="route" d="M552 313H612"/>
+  <path class="route" d="M552 417H612"/>
+  <text class="label" x="307" y="372">Yes</text>
+  <text class="label" x="569" y="300">No</text>
+
+  <rect class="step" x="36" y="104" width="516" height="65" rx="10"/>
+  <text class="title" x="55" y="130">Sign in with Google</text>
+  <text class="detail" x="55" y="153">Use the account invited by the hospital.</text>
+
+  <rect class="step" x="36" y="192" width="516" height="65" rx="10"/>
+  <text class="title" x="55" y="218">Choose a hospital and treating doctor</text>
+  <text class="detail" x="55" y="241">Select the OPD or camp assignment where configured.</text>
+
+  <rect x="36" y="280" width="516" height="65" rx="10" fill="#fff4d9" stroke="#b18a35"/>
+  <text class="title" x="55" y="306">Patient consent confirmed?</text>
+  <text class="detail" x="55" y="329">Record consent on the visit form.</text>
+
+  <rect x="612" y="280" width="232" height="65" rx="10" fill="#fcebef" stroke="#ba7381"/>
+  <text class="title" x="630" y="306">Capture blocked</text>
+  <text class="detail" x="630" y="329">Consent is required.</text>
+
+  <rect class="step" x="36" y="384" width="516" height="65" rx="10"/>
+  <text class="title" x="55" y="410">Capture photos and save the visit</text>
+  <text class="detail" x="55" y="433">Preview the photos and wait for confirmation.</text>
+
+  <rect x="612" y="384" width="232" height="84" rx="10" fill="#e4f3ed" stroke="#7da894"/>
+  <text class="title" x="630" y="410">Same-day retakes</text>
+  <text class="detail" x="630" y="433">Matching submissions keep</text>
+  <text class="detail" x="630" y="454">the visit number and photos.</text>
+
+  <rect x="36" y="472" width="516" height="78" rx="10" fill="#dcefe8" stroke="#7da894"/>
+  <text class="title" x="55" y="500">Review records and compare photos</text>
+  <text class="detail" x="55" y="525">Access follows visit assignment, sharing, or review permission.</text>
+</svg>

@@ -129,6 +129,8 @@ Only users with explicit clinical review permission may open Recent visits; staf
 
 ## Public identity and privacy disclosures
 
+The shared app header links to the public PROGNOS help center before and after sign-in. Help opens in a new tab without sending the current page's referrer.
+
 The public homepage and shared navigation identify the app as PROGNOS. Use the same name in Google OAuth branding. Explain the assistant proposed-diagnosis/doctor teaching and follow-up workflow before sign-in, without clinical examples or live records. Public GET-only /privacy/ describes actual account/profile fields, clinical data and photographs, Google sign-in versus clinic-only Drive authorization, narrow drive.file access, named hosting/storage providers and international processing, role checks, essential cookies, retention without an invented deletion deadline, how to reach the treating hospital for privacy and record requests. Do not promise unimplemented MFA, backups, automated deletion or regulatory certification. Include Google API Limited Use restrictions, no advertising/data sales/AI training use, and links back home and to privacy from shared pages. /health/ remains a plain health probe, never a privacy-policy substitute. No authentication, credential, scope, record or storage changes are included. Google domain verification and OAuth publication remain operator actions; publishing does not revive expired Drive credentials.
 
 
