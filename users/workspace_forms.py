@@ -31,38 +31,36 @@ class PlatformInvitationForm(forms.Form):
 
 class InvitationForm(forms.Form):
     email = forms.EmailField(label='Google email')
-    role = forms.ChoiceField(choices=[
-        (role, role.label) for role in (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.ASSISTANT)])
+
+    def __init__(self, *args, invitation_role, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.invitation_role = invitation_role
+
+    def clean(self):
+        data = super().clean()
+        if self.data.get('role', self.invitation_role) != self.invitation_role:
+            raise forms.ValidationError('This page only invites people for the role shown.')
+        return data
 
 
 class MembershipForm(forms.ModelForm):
     class Meta:
         model = HospitalMembership
-        fields = ('active', 'role', 'clinical_name', 'can_treat', 'review_all')
+        fields = ('active', 'clinical_name', 'can_treat', 'review_all')
         labels = {'clinical_name': 'Name in the treating doctor dropdown',
                   'can_treat': 'Treat patients', 'review_all': 'Review all hospital visits'}
 
     def __init__(self, *args, is_owner, is_self=False, **kwargs):
         super().__init__(*args, **kwargs)
-        current_role = self.instance.role
-        staff_roles = (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.ASSISTANT)
-        self.fields['role'].choices = [(role, role.label) for role in HospitalMembership.Role
-                                       if role in staff_roles or role == current_role]
-        if current_role not in staff_roles:
-            self.fields['role'].disabled = True
-        else:
+        if self.instance.role in (HospitalMembership.Role.DOCTOR, HospitalMembership.Role.ASSISTANT):
             self.fields.pop('review_all')
-        if not is_owner:
-            for name in ('role', 'can_treat'):
-                self.fields[name].disabled = True
+        if self.instance.role == HospitalMembership.Role.ASSISTANT:
+            self.fields.pop('clinical_name')
+            self.fields.pop('can_treat')
+        elif not is_owner:
+            self.fields['can_treat'].disabled = True
         if is_self:
             self.fields['active'].disabled = True
-
-    def clean(self):
-        data = super().clean()
-        if data.get('role') == HospitalMembership.Role.ASSISTANT and (data.get('can_treat') or data.get('review_all')):
-            raise forms.ValidationError('Assistants cannot treat patients or review clinical records.')
-        return data
 
 
 class HospitalSettingsForm(forms.ModelForm):

@@ -35,7 +35,7 @@
         {% if user.is_staff and perms.users.change_assistantaccess and not doctor_only %}
           <a class="button secondary" href="{% url 'admin:index' %}">Manage access</a>
         {% elif manage_hospital_access %}
-          <a class="button secondary" href="{% url 'hospital_staff' hospital.pk %}">Manage access</a>
+          <a class="button secondary" href="{% url 'hospital_assistant_access' hospital.pk %}">Manage access</a>
         {% endif %}
       {% endif %}
     </div>

@@ -25,6 +25,8 @@ urlpatterns = [
     path('workspaces/<uuid:hospital_id>/drive/', drive.hospital_drive_settings, name='hospital_drive_settings'),
     path('workspaces/<uuid:hospital_id>/drive/connect/', drive.begin_drive_connection, name='begin_drive_connection'),
     path('workspaces/<uuid:hospital_id>/staff/', views.hospital_staff, name='hospital_staff'),
+    path('workspaces/<uuid:hospital_id>/assistant-access/', views.hospital_staff, {'assistants': True},
+         name='hospital_assistant_access'),
     path('workspaces/<uuid:hospital_id>/staff/<int:member_id>/', views.hospital_staff_edit, name='hospital_staff_edit'),
     path('workspaces/<uuid:hospital_id>/staff/<int:member_id>/delete/', views.hospital_staff_delete,
          name='hospital_staff_delete'),

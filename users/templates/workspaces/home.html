@@ -19,6 +19,7 @@
     {% endif %}
     {% if manage_staff %}
     <a class="button" href="{% url 'hospital_staff' hospital.pk %}">Manage staff</a>
+    <a class="button secondary" href="{% url 'hospital_assistant_access' hospital.pk %}">Manage access</a>
     <a class="button secondary" href="{% url 'hospital_events' hospital.pk %}">OPDs, camps and rotations</a>
     {% endif %}
     {% if manage_staff and member.role == 'owner' %}
