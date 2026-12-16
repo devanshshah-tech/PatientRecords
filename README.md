@@ -6,6 +6,21 @@ Start with [SPEC.md](SPEC.md) for scope and launch gates, and [AGENTS.md](AGENTS
 
 Actual test evidence and remaining gates: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
+## Product documentation
+
+The [PROGNOS help center](https://devanshshah-tech.github.io/Prognos/) is built from `website/docs/`. It follows Diátaxis and covers onboarding, day-to-day tasks, role permissions, and how visits and photos are handled. Use fictional records in examples. Operational notes in the root `docs/` directory are outside the Pages build.
+
+With Node.js 24 and npm:
+
+```powershell
+cd website
+npm.cmd ci --ignore-scripts
+npm.cmd start
+npm.cmd run build
+```
+
+The docs workflow checks pull requests and publishes docs changes from `main` through GitHub Pages. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** to enable publication.
+
 ## Local development (PowerShell)
 
 Use a currently patched Python 3.12 installation. Do not use real patient records in development.
