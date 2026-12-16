@@ -9,11 +9,11 @@
 </section>
 {% if searched %}<section class="card"><h2>Matching visits</h2>
   {% for group in patient_groups %}<section class="card" data-photo-gallery>
-    <h2>{{ group.name }} · {{ group.patient.patient_id }} ({{ hospital.name|default:group.patient.get_location_display }})</h2>
+    <h2>{{ group.name }} · {{ group.patient.patient_id }} ({% if show_locations %}{{ group.patient.get_location_display }}{% else %}{{ hospital.name }}{% endif %})</h2>
     <form method="post" action="{{ compare_url }}">
       {% csrf_token %}
       <input type="hidden" name="patient_id" value="{{ group.patient.patient_id }}">
-      {% if not hospital %}<input type="hidden" name="location" value="{{ group.patient.location }}">{% endif %}
+      {% if show_locations %}<input type="hidden" name="location" value="{{ group.patient.location }}">{% endif %}
       {% for field in comparison_search_form %}{{ field.as_hidden }}{% endfor %}
       <button>Compare across visits</button>
     </form>
