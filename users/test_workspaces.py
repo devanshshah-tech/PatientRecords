@@ -87,6 +87,26 @@ class HospitalWorkspaceTests(TestCase):
         self.assertNotContains(public_home, f'action="{logout}"')
         self.assertEqual(client.get(workspace).status_code, 302)
 
+    def test_signed_in_header_shows_the_role_for_the_current_hospital(self):
+        clinician = self.user('multiple-workspace-roles')
+        self.member(self.anand, clinician, 'doctor')
+        self.member(self.other, clinician, 'assistant')
+        self.login(clinician)
+        capture = reverse('workspace_submit_patient_details', args=[self.anand.pk])
+        self.assertContains(self.client.get(capture), '<span class="role-badge">Doctor</span>')
+        assistant_home = reverse('hospital_home', args=[self.other.pk])
+        self.assertContains(self.client.get(assistant_home), '<span class="role-badge">Assistant</span>')
+        self.assertNotContains(self.client.get(assistant_home), '<span class="role-badge">Doctor</span>')
+        admin = self.login(self.owner, mfa=True, client=Client())
+        staff = admin.get(reverse('hospital_staff', args=[self.anand.pk]))
+        self.assertContains(staff, '<span class="role-badge">Hospital administrator</span>')
+        admin_site_user = self.user('legacy-django-admin')
+        admin_site_user.is_staff = True
+        admin_site_user.save(update_fields=['is_staff'])
+        admin_site_user.user_permissions.add(Permission.objects.get(codename='change_assistantaccess'))
+        admin.force_login(admin_site_user)
+        self.assertContains(admin.get(reverse('admin:index')), '<strong>Admin</strong>')
+
     def test_platform_bootstrap_requires_verified_google_subject_and_mfa(self):
         operator = self.user('operator', mfa=True)
         with patch.dict('os.environ', {'PLATFORM_SUPERADMIN_EMAILS': f'{operator.email},other-operator@example.test'}):
@@ -273,7 +293,7 @@ class HospitalWorkspaceTests(TestCase):
         self.login(self.other_owner, mfa=True)
         self.assertEqual(self.client.post(url).status_code, 404)
         self.login(invited)
-        self.assertContains(self.client.get(reverse('index')), '(Invitation pending)')
+        self.assertContains(self.client.get(reverse('index')), '<span class="role-badge">Invitation pending</span>')
         self.assertEqual(self.client.post(url).status_code, 302)
         self.assertEqual(self.client.post(url).status_code, 404)
         home = reverse('hospital_home', args=[self.anand.pk])
@@ -290,7 +310,7 @@ class HospitalWorkspaceTests(TestCase):
         HospitalAssignment.objects.create(event=event, doctor=member, starts_at=timezone.now()-timedelta(days=1),
                                           ends_at=timezone.now()+timedelta(days=1))
         dashboard = self.client.get(home)
-        self.assertContains(dashboard, '<p>Doctor</p>', html=True)
+        self.assertContains(dashboard, '<span class="role-badge">Doctor</span>')
         for action in ('New patient visit', 'Recent visits', 'Find records and compare photos'):
             self.assertContains(dashboard, action)
         for administrative_action in ('Manage staff', 'Manage access', 'Hospital workspaces'):
@@ -315,10 +335,10 @@ class HospitalWorkspaceTests(TestCase):
         url = reverse('accept_hospital_invitation', args=[invitation.pk])
         response = self.client.post(url)
         self.assertContains(response, 'Your authenticator is active.', status_code=403)
-        self.assertContains(self.client.get(reverse('index')), '(Invitation pending)')
+        self.assertContains(self.client.get(reverse('index')), '<span class="role-badge">Invitation pending</span>')
         self.login(invited, mfa=True)
         self.assertEqual(self.client.post(url).status_code, 302)
-        self.assertContains(self.client.get(reverse('index')), '(Hospital administrator)')
+        self.assertContains(self.client.get(reverse('index')), '<span class="role-badge">Hospital administrator</span>')
         member = HospitalMembership.objects.get(hospital=self.anand, user=invited)
         self.assertTrue(member.can_treat)
         edit = reverse('hospital_staff_edit', args=[self.anand.pk, member.pk])

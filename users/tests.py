@@ -829,12 +829,12 @@ class ClinicalWorkflowTests(TestCase):
         self.client.force_login(user)
         home = self.client.get(reverse('index'))
         self.assertContains(home, 'Synthetic Assistant')
-        self.assertContains(home, '(Assistant)')
+        self.assertContains(home, '<span class="role-badge">Assistant</span>')
         from django.template.loader import render_to_string
         notification = render_to_string('account/messages/logged_in.txt', {'user': user})
         self.assertIn('Synthetic Assistant (Assistant)', notification)
         self.assertNotIn(user.username, notification)
-        self.assertEqual(self.client.get(reverse('submit_patient_details')).status_code, 200)
+        self.assertContains(self.client.get(reverse('submit_patient_details')), '<span class="role-badge">Assistant</span>')
         self.assertEqual(self.client.get(reverse('doctor_search')).status_code, 403)
         grant.revoked = True
         grant.save()

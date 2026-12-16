@@ -59,6 +59,7 @@ def health(request):
 
 
 @require_GET
+@never_cache
 def privacy_policy(request):
     return render(request, 'privacy_policy.html')
 

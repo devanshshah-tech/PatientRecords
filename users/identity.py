@@ -10,18 +10,26 @@ def display_name(user):
 
 
 def display_role(user):
+    if user.is_active and user.is_staff and user.has_perm('users.change_assistantaccess'):
+        return 'Admin'
     if can_review(user):
-        return 'Doctor/Admin'
+        return 'Doctor'
     return 'Assistant' if can_submit(user) else 'Access inactive'
 
 
+def request_display_role(request):
+    match = getattr(request, 'resolver_match', None)
+    platform = platform_status(request)
+    if platform:
+        return 'Platform administrator' if platform == 'active' else 'Platform invitation pending'
+    hospital_id = match.kwargs.get('hospital_id') if match else None
+    return workspace_display_role(request, hospital_id=hospital_id) or display_role(request.user)
+
+
 def user_display(user):
-    role = display_role(user)
     request = context.request
     if request and request.user.is_authenticated and request.user.pk == user.pk:
-        platform = platform_status(request)
-        if platform:
-            role = 'Platform administrator' if platform == 'active' else 'Platform invitation pending'
-        else:
-            role = workspace_display_role(request) or role
+        role = request_display_role(request)
+    else:
+        role = display_role(user)
     return f'{display_name(user)} ({role})'

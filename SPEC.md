@@ -162,6 +162,8 @@ Doctors with one active membership open that hospital directly from the homepage
 
 The shared header provides a CSRF-protected Sign out button on signed-in pages, including the doctor workspace opened directly after sign-in. Signing out ends the PROGNOS session and returns to the public homepage.
 
+The signed-in header displays the account's role on clinical, workspace, platform, and account pages. For users with several hospital memberships, workspace pages show the active membership for that hospital. The Django administration header identifies its signed-in users as Admin.
+
 Hospital administrators who are their workspace's default treating doctor and have clinical access can open Recent visits and Find records and compare photos from My visits on the main page. This view follows their assignments and active shares through results, visit details, comparisons, and private images. The Clinical Dashboard retains hospital-wide review for administrators with that permission. Accounts with original clinical permissions can also open the original records from the Organization Records section on the main page.
 
 The configured Tribhuvandas Foundation visiting doctor can also review Foundation visits assigned to them in their Anand My visits view. Both sites keep separate patient cases and appear with their own location labels. Search and comparison use the location to distinguish patients with matching case numbers.

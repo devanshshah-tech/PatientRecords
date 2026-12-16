@@ -16,7 +16,7 @@
     <p>Sign in using the Google account invited by your administrator.</p>
     <a class="button" href="{% provider_login_url 'google' %}">Sign in with Google</a>
   {% else %}
-    <p>Signed in as <strong>{{ display_name }}</strong> <span class="role-badge">({{ display_role }})</span>.</p>
+    <p>Signed in as <strong>{{ display_name }}</strong>.</p>
     <div class="actions">
       {% if platform_status == 'pending' %}<a class="button" href="{% url 'enroll_platform_admin' %}">Activate platform administrator access</a>{% endif %}
       {% if platform_status == 'active' %}
