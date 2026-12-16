@@ -117,17 +117,22 @@ def recent_admin_google_signin(request):
         for entry in get_authentication_records(request, request.user))
 
 
-def workspace_display_role(request):
+def workspace_display_role(request, *, hospital_id=None):
     accounts = verified_google_accounts(request)
     if not accounts:
         return None
-    roles = list(HospitalMembership.objects.filter(user=request.user, google_subject__in=accounts.values(),
-        active=True, hospital__active=True).values_list('role', flat=True).distinct()[:2])
+    memberships = HospitalMembership.objects.filter(user=request.user, google_subject__in=accounts.values(),
+        active=True, hospital__active=True)
+    invitations = HospitalInvitation.pending().filter(email__in=accounts)
+    if hospital_id is not None:
+        memberships = memberships.filter(hospital_id=hospital_id)
+        invitations = invitations.filter(hospital_id=hospital_id)
+    roles = list(memberships.values_list('role', flat=True).distinct()[:2])
     if len(roles) == 1:
         return HospitalMembership.Role(roles[0]).label
     if roles:
         return 'Hospital member'
-    if HospitalInvitation.pending().filter(email__in=accounts).exists():
+    if invitations.exists():
         return 'Invitation pending'
     return None
 
