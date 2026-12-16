@@ -317,34 +317,41 @@ def hospital_settings(request, hospital_id):
 
 @login_required
 @require_http_methods(['GET', 'POST'])
-def hospital_staff(request, hospital_id):
+def hospital_staff(request, hospital_id, assistants=False):
     member = staff_member(request, hospital_id)
     if response := mfa_required(request):
         return response
     hospital = member.hospital
     owner = member.role == ROLES.OWNER
-    form = InvitationForm(request.POST or None)
+    role = ROLES.ASSISTANT if assistants else ROLES.DOCTOR
+    destination = staff_list_route(role)
+    form = InvitationForm(request.POST or None, invitation_role=role)
     if form.is_valid():
         with transaction.atomic():
             Hospital.objects.select_for_update().get(pk=hospital_id)
             member = staff_member(request, hospital_id)
             email = form.cleaned_data['email'].strip().lower()
-            privileged = hospital.invitations.filter(email=email, accepted_by__isnull=True,
-                                                    revoked_at__isnull=True, role__in=ADMIN_ROLES).exists()
-            if privileged:
-                form.add_error('email', 'This account already has a hospital administrator invitation.')
+            different_role = hospital.invitations.filter(
+                Q(role__in=ADMIN_ROLES) | Q(expires_at__gt=timezone.now()),
+                email=email, accepted_by__isnull=True, revoked_at__isnull=True,
+            ).exclude(role=role).exists()
+            if different_role:
+                form.add_error('email', 'This account already has an invitation for a different role.')
             else:
-                invite = new_invitation(hospital, email, form.cleaned_data['role'])
+                invite = new_invitation(hospital, email, role)
                 audit(request, 'hospital_invitation_created', hospital, invite.pk)
-                return redirect('hospital_staff', hospital_id=hospital_id)
-    staff = hospital.memberships.select_related('user').order_by('user__email')
-    invites = HospitalInvitation.pending().filter(hospital=hospital).order_by('email')
-    if not owner:
-        staff = staff.filter(role__in=(ROLES.DOCTOR, ROLES.ASSISTANT))
-        invites = invites.filter(role__in=(ROLES.DOCTOR, ROLES.ASSISTANT))
+                return redirect(destination, hospital_id=hospital_id)
+    roles = (ROLES.DOCTOR, *ADMIN_ROLES) if owner and not assistants else (role,)
+    staff = hospital.memberships.filter(role__in=roles).select_related('user').order_by('user__email')
+    invites = HospitalInvitation.pending().filter(hospital=hospital, role__in=roles).order_by('email')
     return render(request, 'workspaces/staff.html', {
         'hospital': hospital, 'form': form, 'staff': staff, 'invitations': invites,
+        'assistants': assistants,
     })
+
+
+def staff_list_route(role):
+    return 'hospital_assistant_access' if role == ROLES.ASSISTANT else 'hospital_staff'
 
 
 @login_required
@@ -363,7 +370,7 @@ def revoke_hospital_invitation(request, hospital_id, invitation_id):
         invite.revoked_at = timezone.now()
         invite.save(update_fields=['revoked_at'])
         audit(request, 'hospital_invitation_revoked', actor.hospital, invite.pk)
-    return redirect('hospital_staff', hospital_id=hospital_id)
+    return redirect(staff_list_route(invite.role), hospital_id=hospital_id)
 
 
 @login_required
@@ -385,7 +392,7 @@ def hospital_staff_edit(request, hospital_id, member_id):
         form = MembershipForm(request.POST or None, instance=member, is_owner=owner,
                               is_self=member.user_id == request.user.pk)
         if form.is_valid():
-            if (was_owner and (not member.active or member.role != ROLES.OWNER)
+            if (was_owner and not member.active
                     and not staff.filter(role=ROLES.OWNER, active=True).exclude(pk=member.pk).exists()):
                 form.add_error(None, 'The hospital must have at least one active administrator.')
             else:
@@ -394,7 +401,7 @@ def hospital_staff_edit(request, hospital_id, member_id):
                     hospital.default_doctor = None
                     hospital.save(update_fields=['default_doctor'])
                 audit(request, 'hospital_membership_changed', hospital, member.pk)
-                return redirect('hospital_staff', hospital_id=hospital_id)
+                return redirect(staff_list_route(member.role), hospital_id=hospital_id)
     return render(request, 'workspaces/form.html', {'title': 'Manage staff member',
         'form': form, 'hospital': hospital, 'submit': 'Save', 'delete_url': delete_url})
 
@@ -410,19 +417,22 @@ def hospital_staff_delete(request, hospital_id, member_id):
         staff_member(request, hospital_id)
         member = get_object_or_404(hospital.memberships.select_related('user'),
                                    pk=member_id, active=False, role__in=(ROLES.DOCTOR, ROLES.ASSISTANT))
+        destination = staff_list_route(member.role)
+        context = {'hospital': hospital, 'member': member,
+                   'back_url': reverse(destination, args=[hospital_id])}
         if request.method == 'GET':
-            return render(request, 'workspaces/staff_delete.html', {'hospital': hospital, 'member': member})
+            return render(request, 'workspaces/staff_delete.html', context)
         email = member.user.email
         try:
             member.delete()
         except ProtectedError:
             return render(request, 'workspaces/staff_delete.html',
-                          {'hospital': hospital, 'member': member, 'has_history': True}, status=409)
+                          {**context, 'has_history': True}, status=409)
         hospital.invitations.filter(email__iexact=email, accepted_by__isnull=True, revoked_at__isnull=True,
                                     role__in=(ROLES.DOCTOR, ROLES.ASSISTANT)).update(revoked_at=timezone.now())
         audit(request, 'hospital_staff_deleted', hospital, member_id)
     messages.success(request, 'Staff membership deleted.')
-    return redirect('hospital_staff', hospital_id=hospital_id)
+    return redirect(destination, hospital_id=hospital_id)
 
 
 @login_required

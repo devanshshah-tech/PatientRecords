@@ -230,6 +230,38 @@ class HospitalWorkspaceTests(TestCase):
         self.assertTrue(AuditEvent.objects.filter(
             actor=operator, action='platform_admin_revoked', object_id=str(removed_role.pk)).exists())
 
+    def test_staff_invites_one_doctor_and_manages_assistants_under_access(self):
+        assistant_user = self.user('workspace-assistant')
+        assistant = self.member(self.anand, assistant_user, 'assistant')
+        doctor_email = 'invite-doctor@example.test'
+        assistant_email = 'invite-assistant@example.test'
+        self.login(self.owner, mfa=True)
+        staff = reverse('hospital_staff', args=[self.anand.pk])
+        access = reverse('hospital_assistant_access', args=[self.anand.pk])
+        self.assertContains(self.client.get(reverse('index')), f'href="{access}">Manage access')
+        response = self.client.get(staff)
+        self.assertContains(response, 'Invite doctor')
+        self.assertNotContains(response, 'name="role"')
+        self.assertNotContains(response, assistant_user.email)
+        self.assertContains(self.client.post(staff, {'email': assistant_email, 'role': 'assistant'}),
+                            'This page only invites people for the role shown.')
+        self.assertContains(self.client.post(staff, {'email': f'{doctor_email}, {assistant_email}'}),
+                            'Enter a valid email address.')
+        self.assertRedirects(self.client.post(staff, {'email': doctor_email}), staff)
+        self.assertEqual(HospitalInvitation.pending().get(email=doctor_email).role, 'doctor')
+        self.assertContains(self.client.get(access), assistant_user.email)
+        self.assertRedirects(self.client.post(access, {'email': assistant_email}), access)
+        self.assertEqual(HospitalInvitation.pending().get(email=assistant_email).role, 'assistant')
+        self.assertContains(self.client.post(staff, {'email': assistant_email}),
+                            'This account already has an invitation for a different role.')
+        self.assertEqual(HospitalInvitation.pending().get(email=assistant_email).role, 'assistant')
+        edit = reverse('hospital_staff_edit', args=[self.anand.pk, assistant.pk])
+        self.assertNotContains(self.client.get(edit), 'Treat patients')
+        self.assertRedirects(self.client.post(edit, {'active': 'on', 'can_treat': 'on', 'role': 'doctor'}), access)
+        assistant.refresh_from_db()
+        self.assertEqual(assistant.role, 'assistant')
+        self.assertFalse(assistant.can_treat)
+
     def test_invitation_can_only_be_accepted_once_by_invited_identity(self):
         invited = self.user('invited')
         self.login(self.owner, mfa=True)
@@ -542,7 +574,7 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(self.client.get(drive_settings), 'Google Drive has not been authorized for this workspace.')
         staff = reverse('hospital_staff', args=[self.anand.pk])
         self.assertContains(self.client.post(staff, {'email': 'synthetic-admin@example.test', 'role': 'owner'}),
-                            'Select a valid choice.')
+                            'This page only invites people for the role shown.')
         self.assertRedirects(self.client.post(staff, {'email': 'synthetic-doctor@example.test', 'role': 'doctor'}), staff)
         self.assertEqual(self.client.get(reverse('hospital_staff', args=[self.other.pk])).status_code, 404)
         self.assertEqual(self.client.get(reverse('workspace_doctor_search', args=[self.anand.pk])).status_code, 404)
