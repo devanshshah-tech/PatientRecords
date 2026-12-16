@@ -2,18 +2,21 @@
 {% load clinical_urls %}
 {% block title %}Find patient records{% endblock %}
 {% block content %}
-<section class="card"><p class="eyebrow">{% if personal_review %}My visits &middot; {{ hospital.name }}{% else %}Doctor workspace{% endif %}</p><h1>Find patient records</h1>
+<section class="card"><p class="eyebrow">{% if organization %}Organization Records{% elif personal_review %}My visits &middot; {{ hospital.name }}{% else %}Doctor workspace{% endif %}</p><h1>Find patient records</h1>
   <a class="button secondary" href="{{ home_url }}">Back to home</a>
   <p>Search using a UHID / Case No., patient name, Aadhar/ABHA ID, case year or diagnosis. IDs and case years match exactly; names and diagnoses accept partial text. Searches are combined.</p>
   <form method="post">{% csrf_token %}{{ form.as_p }}<button>Search records</button></form>
 </section>
 {% if searched %}<section class="card"><h2>Matching visits</h2>
-  {% for group in patient_groups %}<section class="card" data-photo-gallery>
+  {% for doctor, groups in doctor_sections.items %}
+  {% if organization %}<h3>{{ doctor|default:"No treating doctor recorded" }}</h3>{% endif %}
+  {% for group in groups %}<section class="card" data-photo-gallery>
     <h2>{{ group.name }} · {{ group.patient.patient_id }} ({% if show_locations %}{{ group.patient.get_location_display }}{% else %}{{ hospital.name }}{% endif %})</h2>
     <form method="post" action="{{ compare_url }}">
       {% csrf_token %}
       <input type="hidden" name="patient_id" value="{{ group.patient.patient_id }}">
       {% if show_locations %}<input type="hidden" name="location" value="{{ group.patient.location }}">{% endif %}
+      {% if organization %}<input type="hidden" name="doctor" value="{{ doctor.pk|default:'unassigned' }}">{% endif %}
       {% for field in comparison_search_form %}{{ field.as_hidden }}{% endfor %}
       <button>Compare across visits</button>
     </form>
@@ -30,7 +33,8 @@
       {% for photo in visit.photos.all %}{% include 'photo_thumbnail.html' with photo=photo visit=visit %}{% empty %}<p>No photographs for this visit.</p>{% endfor %}
     </div>
     </article>{% endfor %}
-  </section>{% empty %}<p>No matching visits found.</p>{% endfor %}
+  </section>{% endfor %}
+  {% empty %}<p>No matching visits found.</p>{% endfor %}
   <p>Results are limited to the latest 50 matching visits. Add filters to narrow your search.</p>
 </section>{% endif %}
 {% include 'photo_viewer.html' %}

@@ -412,6 +412,48 @@ class ClinicalWorkflowTests(TestCase):
         audit = AuditEvent.objects.filter(action='recent_visits').get()
         self.assertEqual(audit.details, {})
 
+    def test_organization_records_group_and_filter_by_treating_doctor(self):
+        hospital = Hospital.objects.create(name='Synthetic Organization')
+        doctors = [
+            HospitalMembership.objects.create(hospital=hospital, user=user, role='doctor', can_treat=True,
+                clinical_name=label, google_subject=label)
+            for user, label in (
+                (self.doctor, 'Synthetic Doctor One'),
+                (get_user_model().objects.create_user('other-doctor'), 'Synthetic Doctor Two'),
+            )
+        ]
+        first, second, unassigned = [self.create_visit() for _ in range(3)]
+        for visit, doctor in zip((first, second), doctors):
+            visit.treating_doctor = doctor
+            visit.save(update_fields=['treating_doctor'])
+        self.client.force_login(self.doctor)
+        recent = reverse('recent_visits')
+        search = reverse('doctor_search')
+        page = self.client.get(recent)
+        self.assertEqual(set(page.context['doctor_sections']), {*doctors, None})
+        for label in ('Synthetic Doctor One', 'Synthetic Doctor Two', 'No treating doctor recorded'):
+            self.assertContains(page, label)
+        filtered = self.client.get(recent, {'doctor': doctors[0].pk})
+        self.assertEqual(list(filtered.context['page']), [first])
+        self.assertEqual(list(self.client.get(recent, {'doctor': 'unassigned'}).context['page']), [unassigned])
+        detail_url = reverse('visit_detail', args=[first.pk])
+        detail = self.client.get(f'{detail_url}?recent=1&{filtered.context["date_query"]}&page=1')
+        self.assertEqual(detail.context['recent_return_fields']['recent_doctor'], str(doctors[0].pk))
+        self.assertEqual(detail.context['submissions'], [first])
+        results = self.client.post(search, {'patient_id': '1'})
+        self.assertEqual(len(results.context['patient_groups']), 3)
+        self.assertContains(results, f'name="doctor" value="{doctors[0].pk}"')
+        filtered_search = self.client.post(search, {'doctor': doctors[1].pk})
+        self.assertEqual(filtered_search.context['visits'], [second])
+        compare = self.client.post(reverse('comparison'), {
+            'patient_id': '1', 'doctor': doctors[0].pk, 'search-doctor': doctors[0].pk, 'return_visit': first.pk,
+            **detail.context['recent_return_fields'],
+        })
+        self.assertEqual(list(compare.context['photos']), [first.photos.get()])
+        self.assertEqual(compare.context['return_search_form']['doctor'].value(), str(doctors[0].pk))
+        self.assertIn(f'doctor={doctors[0].pk}', compare.context['return_recent_url'])
+        self.assertIn(f'doctor={doctors[0].pk}', compare.context['return_visit_url'])
+
     def test_recent_visits_inclusive_range_pagination_and_return_link(self):
         first = self.create_visit()
         second_photo = Photo.objects.create(visit=first, image='synthetic/retake.jpg', size_bytes=1)
@@ -514,7 +556,7 @@ class ClinicalWorkflowTests(TestCase):
         first, second = self.create_visit(), self.create_visit()
         self.client.force_login(self.doctor)
         filters = {'patient_id': '1', 'location': '', 'name_of_patient': 'Synthetic',
-                   'opd_number': 'OPD-1', 'case_year': '2026', 'diagnosis': 'injury'}
+                   'opd_number': 'OPD-1', 'case_year': '2026', 'diagnosis': 'injury', 'doctor': ''}
         search_url = reverse('doctor_search')
         compare_url = reverse('comparison')
         search = self.client.post(search_url, filters)
@@ -545,7 +587,7 @@ class ClinicalWorkflowTests(TestCase):
         visit_url = reverse('visit_detail', args=[visit.pk])
         self.client.force_login(self.doctor)
         filters = {'patient_id': '1', 'name_of_patient': 'Synthetic', 'diagnosis': 'injury',
-                   'location': '', 'opd_number': '', 'case_year': ''}
+                   'location': '', 'opd_number': '', 'case_year': '', 'doctor': ''}
         search = self.client.post(search_url, filters)
         self.assertContains(search, f'<form method="post" action="{visit_url}">')
         carried = {field.html_name: field.value() for field in search.context['comparison_search_form']}
