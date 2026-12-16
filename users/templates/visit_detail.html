@@ -14,7 +14,7 @@
     {% include 'back_to_search.html' %}
     <a class="button secondary" href="{{ search_url }}">Back to patient records</a>
     <a class="button secondary" href="{{ home_url }}">Back to home</a>
-    {% if can_share_visit %}<a class="button secondary" href="{% url 'share_hospital_visit' hospital.pk opened_visit.pk %}">Share this visit</a>{% endif %}
+    {% if can_share_visit %}<a class="button secondary" href="{% url 'share_hospital_visit' hospital.pk opened_visit.pk %}">Share patient visits</a>{% endif %}
     <form method="post" action="{{ compare_url }}">
       {% csrf_token %}
       <input type="hidden" name="patient_id" value="{{ visit.patient.patient_id }}">

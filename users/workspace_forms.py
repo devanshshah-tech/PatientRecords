@@ -1,7 +1,7 @@
 from io import BytesIO
 
 from django import forms
-from django.utils import timezone
+from django.utils import formats, timezone
 from PIL import Image, ImageOps
 
 from .access import can_review
@@ -219,11 +219,32 @@ class VisitShareForm(forms.Form):
     grantee = forms.ModelChoiceField(queryset=HospitalMembership.objects.none(), label='Doctor')
     expires_at = forms.DateTimeField(label='Access expires',
         widget=forms.DateTimeInput(attrs={'type': 'datetime-local'}))
+    share_scope = forms.ChoiceField(label='Visits to share', required=False, initial='selected',
+        choices=[('all', 'All current visits you treat'), ('selected', 'Only selected visits')], widget=forms.RadioSelect)
+    visits = forms.TypedMultipleChoiceField(label='Select visits', required=False, coerce=int,
+        widget=forms.CheckboxSelectMultiple)
 
-    def __init__(self, *args, actor, **kwargs):
+    def __init__(self, *args, actor, visits, opened_visit_id, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['grantee'].queryset = actor.hospital.memberships.filter(
-            active=True, can_treat=True, user__is_active=True).exclude(pk=actor.pk).select_related('user')
+        self.fields['grantee'].queryset = treating_doctors(actor.hospital).exclude(pk=actor.pk).select_related('user')
+        self.opened_visit_id = opened_visit_id
+        self.fields['visits'].initial = [opened_visit_id]
+        self.fields['visits'].choices = [(visit.pk, self.visit_label(visit)) for visit in visits]
+
+    @staticmethod
+    def visit_label(visit):
+        number = f'Visit {visit.visit_number}' if visit.visit_number is not None else 'Visit'
+        date = formats.date_format(timezone.localtime(visit.created_at), 'j M Y, P')
+        return f'{number} · {date}' + (f' · {visit.event.name}' if visit.event_id else '')
+
+    def clean(self):
+        data = super().clean()
+        if data.get('share_scope') == 'selected' and not data.get('visits') and not self.has_error('visits'):
+            self.add_error('visits', 'Select at least one visit.')
+        if data.get('share_scope') == '' and not data.get('visits'):
+            # Accept the previous single-visit form if it was opened before the update.
+            data['visits'] = [self.opened_visit_id]
+        return data
 
     def clean_expires_at(self):
         expiry = self.cleaned_data['expires_at']
