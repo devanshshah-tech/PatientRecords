@@ -193,9 +193,9 @@ def allowed_visits(member, *, personal=False):
     now = timezone.now()
     shared = VisitReviewGrant.objects.alias(encounter_event=Coalesce(
         'visit__event_id', 0, output_field=BigIntegerField())).filter(
+        Q(visit_id=OuterRef('pk')) | Q(visit__visit_number=OuterRef('visit_number')),
         visit__patient_id=OuterRef('patient_id'),
         encounter_event=Coalesce(OuterRef('event_id'), 0, output_field=BigIntegerField()),
-        visit__visit_number=OuterRef('visit_number'),
         visit__treating_doctor_id=OuterRef('treating_doctor_id'), grantee=member,
         revoked_at__isnull=True, expires_at__gt=now)
     return visits.filter(Q(treating_doctor=member) | Exists(shared))

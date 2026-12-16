@@ -168,4 +168,6 @@ Hospital administrators who are their workspace's default treating doctor and ha
 
 The configured Tribhuvandas Foundation visiting doctor can also review Foundation visits assigned to them in their Anand My visits view. Both sites keep separate patient cases and appear with their own location labels. Search and comparison use the location to distinguish patients with matching case numbers.
 
+The patient sharing form identifies the case by patient name, case number, and location. A treating doctor can grant time-limited review access to another eligible doctor for all of their current visits for that patient or only selected visits. Retakes share their visit's grant. Future visits require their own grant. Current grants are listed by visit and remain individually revocable.
+
 Hospital administrators and delegated access managers can delete a suspended doctor or assistant membership after confirming. Delete applies to the selected hospital membership, revokes unused doctor or assistant invitations for that address, and records an audit event. Memberships referenced by clinical or rotation history remain suspended.

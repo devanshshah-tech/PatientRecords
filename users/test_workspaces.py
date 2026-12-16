@@ -382,7 +382,7 @@ class HospitalWorkspaceTests(TestCase):
         self.assertContains(search, location_field)
         detail = self.client.get(reverse('personal_visit_detail', args=[hospital, own.pk]))
         self.assertContains(detail, location_field)
-        self.assertNotContains(detail, 'Share this visit')
+        self.assertNotContains(detail, 'Share patient visits')
         comparison = self.client.post(reverse('personal_comparison', args=[hospital]),
                                       {'patient_id': '1', 'location': 'TribhuvandasFoundation'})
         self.assertEqual(comparison.context['patient'], foundation)
@@ -808,6 +808,63 @@ class HospitalWorkspaceTests(TestCase):
         revoke_url = reverse('revoke_visit_grant', args=[self.anand.pk, visit.pk, grant.pk])
         self.assertEqual(self.client.post(revoke_url).status_code, 302)
         self.assertEqual(reviewing_client.get(photo_url).status_code, 404)
+
+    def test_share_patient_visits_selectively_or_all_and_keep_case_access_scoped(self):
+        treating = self.user('sharing-doctor')
+        reviewer = self.user('reviewing-doctor')
+        doctor = self.member(self.anand, treating, 'doctor')
+        grantee = self.member(self.anand, reviewer, 'doctor')
+        patient = Patient.objects.create(hospital=self.anand, patient_id='000021')
+        different_patient = Patient.objects.create(hospital=self.anand, patient_id='000022')
+        date = timezone.now() - timedelta(days=7)
+
+        def make_visit(case, assigned, number, days):
+            return Visit.objects.create(patient=case, treating_doctor=assigned, submitted_by=treating,
+                created_at=date + timedelta(days=days), case_year='2026', consent_confirmed=True,
+                visit_number=number, details={'name_of_patient': 'Synthetic Sharing Case'})
+
+        first = make_visit(patient, doctor, 1, 0)
+        retake = make_visit(patient, doctor, 1, 0)
+        second = make_visit(patient, doctor, 2, 1)
+        unnumbered = make_visit(patient, doctor, None, 2)
+        outside = make_visit(different_patient, doctor, 3, 3)
+        make_visit(patient, grantee, 4, 4)
+        self.login(treating)
+        share = reverse('share_hospital_visit', args=[self.anand.pk, retake.pk])
+        response = self.client.get(share)
+        self.assertContains(response, 'Synthetic Sharing Case')
+        self.assertContains(response, '000021')
+        self.assertEqual({pk for pk, _ in response.context['form'].fields['visits'].choices},
+                         {first.pk, second.pk, unnumbered.pk})
+        self.assertEqual(response.context['form'].fields['visits'].initial, [first.pk])
+        fields = {'grantee': grantee.pk, 'expires_at': (timezone.now() + timedelta(days=1)).isoformat()}
+        rejected = self.client.post(share, {**fields, 'share_scope': 'selected', 'visits': [outside.pk]})
+        self.assertContains(rejected, 'Select a valid choice.')
+        self.assertContains(self.client.post(share, {**fields, 'share_scope': 'selected'}), 'Select at least one visit.')
+        self.assertFalse(VisitReviewGrant.objects.exists())
+        self.assertRedirects(self.client.post(share, {**fields, 'share_scope': 'selected', 'visits': [second.pk]}), share)
+        self.assertEqual(set(VisitReviewGrant.objects.values_list('visit_id', flat=True)), {second.pk})
+        reviewing_client = self.login(reviewer, client=Client())
+
+        def detail(visit):
+            return reverse('workspace_visit_detail', args=[self.anand.pk, visit.pk])
+
+        self.assertEqual(reviewing_client.get(detail(first)).status_code, 404)
+        self.assertEqual(reviewing_client.get(detail(second)).status_code, 200)
+        self.assertRedirects(self.client.post(share, {**fields, 'share_scope': 'all'}), share)
+        self.assertEqual(set(VisitReviewGrant.objects.values_list('visit_id', flat=True)),
+                         {first.pk, second.pk, unnumbered.pk})
+        for visit in (first, retake, second, unnumbered):
+            self.assertEqual(reviewing_client.get(detail(visit)).status_code, 200)
+        self.assertEqual(reviewing_client.get(detail(outside)).status_code, 404)
+        future = make_visit(patient, doctor, 5, 7)
+        self.assertEqual(reviewing_client.get(detail(future)).status_code, 404)
+        grant = VisitReviewGrant.objects.get(visit=second)
+        revoke = reverse('revoke_visit_grant', args=[self.anand.pk, second.pk, grant.pk])
+        self.assertContains(self.client.get(share), revoke)
+        self.assertEqual(self.client.post(revoke).status_code, 302)
+        self.assertEqual(reviewing_client.get(detail(second)).status_code, 404)
+        self.assertEqual(reviewing_client.get(detail(first)).status_code, 200)
 
     def test_doctor_can_select_another_treating_doctor_for_a_regular_workspace_visit(self):
         capturing_user = self.user('capturing-doctor')

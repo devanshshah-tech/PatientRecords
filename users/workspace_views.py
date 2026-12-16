@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+
 from allauth.mfa.utils import is_mfa_enabled
 from allauth.socialaccount.models import SocialAccount
 from django.conf import settings
@@ -527,26 +529,45 @@ def end_hospital_assignment(request, hospital_id, assignment_id):
     return redirect('hospital_events', hospital_id=hospital_id)
 
 
+def visit_encounter_key(visit):
+    unnumbered_id = visit.pk if visit.visit_number is None else None
+    return (visit.event_id, visit.visit_number, unnumbered_id)
+
+
 @login_required
 @require_http_methods(['GET', 'POST'])
 def share_hospital_visit(request, hospital_id, visit_id):
     actor = clinical_membership(request, hospital_id)
     if not actor.can_treat:
         raise PermissionDenied
-    visit = get_object_or_404(allowed_visits(actor), pk=visit_id, treating_doctor=actor)
-    first = Visit.objects.filter(patient_id=visit.patient_id, event_id=visit.event_id,
-        treating_doctor=actor, visit_number=visit.visit_number).order_by('created_at', 'pk').first()
-    with timezone.override(actor.hospital.time_zone):
-        form = VisitShareForm(request.POST or None, actor=actor)
+    own_visits = allowed_visits(actor).filter(treating_doctor=actor)
+    visit = get_object_or_404(own_visits.select_related('patient'), pk=visit_id)
+    saving = request.method == 'POST'
+    with timezone.override(actor.hospital.time_zone), (transaction.atomic() if saving else nullcontext()):
+        case_visits = own_visits.filter(patient=visit.patient)
+        encounters = {}
+        ordered_visits = case_visits.select_related('event').only(
+            'created_at', 'visit_number', 'event__name').order_by('created_at', 'pk')
+        for item in ordered_visits:
+            encounters.setdefault(visit_encounter_key(item), item)
+        opened = encounters[visit_encounter_key(visit)]
+        choices = list(reversed(encounters.values()))
+        form = VisitShareForm(request.POST if saving else None, actor=actor, visits=choices, opened_visit_id=opened.pk)
         if form.is_valid():
-            with transaction.atomic():
-                grant, _ = VisitReviewGrant.objects.update_or_create(visit=first, grantee=form.cleaned_data['grantee'],
+            visit_ids = ([item.pk for item in choices] if form.cleaned_data['share_scope'] == 'all'
+                         else form.cleaned_data['visits'])
+            for shared_visit_id in sorted(visit_ids):
+                grant, _ = VisitReviewGrant.objects.update_or_create(visit_id=shared_visit_id,
+                    grantee=form.cleaned_data['grantee'],
                     defaults={'granted_by': actor, 'expires_at': form.cleaned_data['expires_at'], 'revoked_at': None})
                 audit(request, 'visit_shared', actor.hospital, grant.pk)
+            messages.success(request, f'Access granted for {len(visit_ids)} visit{"s" if len(visit_ids) != 1 else ""}.')
             return redirect('share_hospital_visit', hospital_id=hospital_id, visit_id=visit.pk)
+        grants = VisitReviewGrant.objects.filter(visit__in=case_visits, grantee__hospital_id=hospital_id,
+            revoked_at__isnull=True, expires_at__gt=timezone.now()).select_related('grantee__user', 'visit__event')
         return render(request, 'workspaces/visit_sharing.html', {'hospital': actor.hospital, 'visit': visit,
-            'form': form, 'grants': first.review_grants.filter(grantee__hospital_id=hospital_id,
-                revoked_at__isnull=True, expires_at__gt=timezone.now()).select_related('grantee__user')})
+            'form': form, 'grants': [(grant, VisitShareForm.visit_label(grant.visit)) for grant in grants.order_by(
+                '-visit__created_at', 'grantee_id')]})
 
 
 @login_required
@@ -557,10 +578,13 @@ def revoke_visit_grant(request, hospital_id, visit_id, grant_id):
         raise PermissionDenied
     visit = get_object_or_404(allowed_visits(actor), pk=visit_id, treating_doctor=actor)
     with transaction.atomic():
-        grant = get_object_or_404(VisitReviewGrant.objects.select_for_update(of=('self',)), pk=grant_id,
+        eligible = VisitReviewGrant.objects.select_for_update(of=('self',)).filter(
             visit__patient_id=visit.patient_id, visit__event_id=visit.event_id,
             visit__visit_number=visit.visit_number, visit__treating_doctor=actor,
             grantee__hospital_id=hospital_id, revoked_at__isnull=True)
+        if visit.visit_number is None:
+            eligible = eligible.filter(visit=visit)
+        grant = get_object_or_404(eligible, pk=grant_id)
         grant.revoked_at = timezone.now()
         grant.save(update_fields=['revoked_at'])
         audit(request, 'visit_share_revoked', actor.hospital, grant.pk)
