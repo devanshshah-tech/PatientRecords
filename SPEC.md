@@ -166,6 +166,8 @@ The signed-in header displays the account's role on clinical, workspace, platfor
 
 Hospital administrators who are their workspace's default treating doctor and have clinical access can open Recent visits and Find records and compare photos from My visits on the main page. This view follows their assignments and active shares through results, visit details, comparisons, and private images. The Clinical Dashboard retains hospital-wide review for administrators with that permission. Accounts with original clinical permissions can also open the original records from the Organization Records section on the main page.
 
+Organization Records groups Recent visits and case search results by treating doctor and offers a treating-doctor filter, including visits with no doctor recorded. Results stay newest first within each doctor group on the page. Recent visits and search return links retain the filter. Comparison opened from a doctor group starts with that group's photographs for the case.
+
 The configured Tribhuvandas Foundation visiting doctor can also review Foundation visits assigned to them in their Anand My visits view. Both sites keep separate patient cases and appear with their own location labels. Search and comparison use the location to distinguish patients with matching case numbers.
 
 The patient sharing form identifies the case by patient name, case number, and location. A treating doctor can grant time-limited review access to another eligible doctor for all of their current visits for that patient or only selected visits. Retakes share their visit's grant. Future visits require their own grant. Current grants are listed by visit and remain individually revocable.

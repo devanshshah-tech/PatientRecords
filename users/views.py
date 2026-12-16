@@ -2,6 +2,7 @@ import datetime
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 from django.core.paginator import Paginator
+from django.forms import ChoiceField
 from django.db.models import Count, F, Prefetch
 from django.db.models.functions import TruncDate
 from django.utils import timezone
@@ -135,51 +136,85 @@ def clinical_navigation(hospital, *, personal=False):
         for key, name in [('search', 'doctor_search'), ('compare', 'comparison'), ('recent', 'recent_visits')]}}
 
 
+def add_doctor_filter(form, scope):
+    assigned = scope.order_by().values('treating_doctor_id')
+    doctors = HospitalMembership.objects.filter(pk__in=assigned).select_related('user')
+    choices = sorted(((str(doctor.pk), str(doctor)) for doctor in doctors), key=lambda choice: choice[1].casefold())
+    form.fields['doctor'] = ChoiceField(label='Treating doctor', required=False,
+        choices=[('', 'All doctors'), *choices, ('unassigned', 'No treating doctor recorded')])
+
+
+def filter_by_doctor(scope, doctor):
+    if doctor:
+        return scope.filter(treating_doctor_id=None if doctor == 'unassigned' else doctor)
+    return scope
+
+
+def visits_by_doctor(visits, *, organization):
+    groups = {}
+    for visit in visits:
+        doctor = visit.treating_doctor if organization else None
+        groups.setdefault(doctor, []).append(visit)
+    return groups
+
+
 @login_required
 @require_http_methods(['GET', 'POST'])
 def doctor_search(request, hospital_id=None, personal=False):
     hospital, scope, show_locations = review_scope(request, hospital_id, personal=personal)
+    organization = hospital is None
     form_class = DoctorSearchForm if show_locations else HospitalDoctorSearchForm
     form = form_class(request.POST if request.method == 'POST' else None)
+    if organization:
+        add_doctor_filter(form, scope)
     visits = []
     comparison_search_form = None
     searched = request.method == 'POST' and form.is_valid()
     if searched:
         comparison_search_form = form_class(
-            initial={field.name: field.value() for field in form}, prefix='search', auto_id=False)
-        query = scope.select_related('patient').prefetch_related(
+            initial={field.name: field.value() or '' for field in form}, prefix='search', auto_id=False)
+        if organization:
+            add_doctor_filter(comparison_search_form, scope)
+        query = filter_by_doctor(scope, form.cleaned_data.get('doctor')).select_related('patient').prefetch_related(
             Prefetch('photos', queryset=Photo.objects.defer('thumbnail')))
+        if organization:
+            query = query.select_related('treating_doctor__user')
         for key, value in form.cleaned_data.items():
-            if value:
+            if value and key != 'doctor':
                 lookup = ('patient__patient_id' if key == 'patient_id' else 'patient__location') if key in ('patient_id', 'location') else (
                     key if key in ('opd_number', 'case_year') else f'details__{key}__icontains')
                 query = query.filter(**{lookup: value})
         visits = list(query[:50])
         AuditEvent.objects.create(actor=request.user, hospital=hospital, action='record_search', object_id='',
             details={'fields': [k for k, v in form.cleaned_data.items() if v]})
-    groups = {}
-    for visit in visits:
-        group = groups.setdefault(visit.patient_id, {'patient': visit.patient,
-            'name': visit.details.get('name_of_patient', ''), 'visits': []})
-        group['visits'].append(visit)
+    doctor_sections = {}
+    for doctor, doctor_visits in visits_by_doctor(visits, organization=organization).items():
+        groups = {}
+        for visit in doctor_visits:
+            group = groups.setdefault(visit.patient_id, {'patient': visit.patient,
+                'name': visit.details.get('name_of_patient', ''), 'visits': []})
+            group['visits'].append(visit)
+        doctor_sections[doctor] = list(groups.values())
     with timezone.override(hospital.time_zone if hospital else 'Asia/Kolkata'):
         return render(request, 'doctor_search.html', {'form': form, 'visits': visits,
-            'patient_groups': list(groups.values()), 'searched': searched, 'comparison_search_form': comparison_search_form,
-            'show_locations': show_locations,
+            'patient_groups': [group for groups in doctor_sections.values() for group in groups],
+            'doctor_sections': doctor_sections, 'searched': searched, 'comparison_search_form': comparison_search_form,
+            'show_locations': show_locations, 'organization': organization,
             **clinical_navigation(hospital, personal=personal)})
 
 
-def search_return_context(request, *, show_locations):
+def search_return_context(request, *, show_locations, organization_scope=None):
     form_class = DoctorSearchForm if show_locations else HospitalDoctorSearchForm
     search = form_class(request.POST if request.method == 'POST' else None,
                              prefix='search', auto_id=False)
+    if organization_scope is not None:
+        add_doctor_filter(search, organization_scope)
     if not search.is_valid():
         return {}
-    return {
-        'comparison_search_form': search,
-        'return_search_form': form_class(
-            initial={field.name: field.value() for field in search}, auto_id=False),
-    }
+    return_form = form_class(initial={field.name: field.value() or '' for field in search}, auto_id=False)
+    if organization_scope is not None:
+        add_doctor_filter(return_form, organization_scope)
+    return {'comparison_search_form': search, 'return_search_form': return_form}
 
 
 def recent_dates(data=None, clinic_zone=ZoneInfo('Asia/Kolkata')):
@@ -188,7 +223,7 @@ def recent_dates(data=None, clinic_zone=ZoneInfo('Asia/Kolkata')):
         'start_date': today.isoformat(), 'end_date': today.isoformat()})
 
 
-def recent_return_context(data, recent_url, clinic_zone):
+def recent_return_context(data, recent_url, clinic_zone, *, doctor_key='doctor'):
     if data.get('recent') != '1':
         return {}
     dates = recent_dates(data, clinic_zone)
@@ -200,8 +235,13 @@ def recent_return_context(data, recent_url, clinic_zone):
         page = 1
     fields = {key: value.isoformat() for key, value in dates.cleaned_data.items()}
     fields['page'] = page
-    return {'return_recent_url': f'{recent_url}?{urlencode(fields)}',
-            'recent_return_fields': {'recent': '1', **fields}}
+    doctor = data.get(doctor_key, '')
+    if doctor == 'unassigned' or (doctor.isascii() and doctor.isdecimal()):
+        fields['doctor'] = doctor
+    hidden = {'recent': '1', **fields}
+    if 'doctor' in hidden:
+        hidden['recent_doctor'] = hidden.pop('doctor')
+    return {'return_recent_url': f'{recent_url}?{urlencode(fields)}', 'recent_return_fields': hidden}
 
 
 def comparison_return_context(data, hospital, scope, recent_url, clinic_zone, *, personal=False):
@@ -213,9 +253,12 @@ def comparison_return_context(data, hospital, scope, recent_url, clinic_zone, *,
         return {}
     visit_url = (reverse('personal_visit_detail' if personal else 'workspace_visit_detail', args=[hospital.pk, visit_id])
                  if hospital else reverse('visit_detail', args=[visit_id]))
-    recent = recent_return_context(data, recent_url, clinic_zone)
+    recent = recent_return_context(data, recent_url, clinic_zone, doctor_key='recent_doctor')
     if recent:
-        visit_url += '?' + urlencode(recent['recent_return_fields'])
+        fields = recent['recent_return_fields'].copy()
+        if 'recent_doctor' in fields:
+            fields['doctor'] = fields.pop('recent_doctor')
+        visit_url += '?' + urlencode(fields)
     return {'return_visit_id': visit_id, 'return_visit_url': visit_url, **recent}
 
 
@@ -224,22 +267,37 @@ def comparison_return_context(data, hospital, scope, recent_url, clinic_zone, *,
 @never_cache
 def recent_visits(request, hospital_id=None, personal=False):
     hospital, scope, show_locations = review_scope(request, hospital_id, personal=personal)
+    organization = hospital is None
     clinic_zone = ZoneInfo(hospital.time_zone if hospital else 'Asia/Kolkata')
-    form = recent_dates(request.GET if 'start_date' in request.GET or 'end_date' in request.GET else None, clinic_zone)
+    data = request.GET if 'start_date' in request.GET or 'end_date' in request.GET else None
+    if data is None and organization and 'doctor' in request.GET:
+        today = timezone.localdate(timezone=clinic_zone).isoformat()
+        data = {'start_date': today, 'end_date': today, 'doctor': request.GET['doctor']}
+    form = recent_dates(data, clinic_zone)
+    if organization:
+        add_doctor_filter(form, scope)
     page = None
     date_query = ''
     if form.is_valid():
         start, end = form.cleaned_data['start_date'], form.cleaned_data['end_date']
         lower = datetime.datetime.combine(start, datetime.time.min, tzinfo=clinic_zone)
         upper = datetime.datetime.combine(end + datetime.timedelta(days=1), datetime.time.min, tzinfo=clinic_zone)
-        visits = scope.filter(created_at__gte=lower, created_at__lt=upper).select_related('patient').annotate(
+        doctor = form.cleaned_data.get('doctor')
+        visits = filter_by_doctor(scope, doctor).filter(
+            created_at__gte=lower, created_at__lt=upper).select_related('patient').annotate(
             photo_count=Count('photos')).order_by('-created_at', '-pk')
+        if organization:
+            visits = visits.select_related('treating_doctor__user')
         page = Paginator(visits, 25).get_page(request.GET.get('page'))
-        date_query = urlencode({'start_date': start.isoformat(), 'end_date': end.isoformat()})
+        fields = {'start_date': start.isoformat(), 'end_date': end.isoformat()}
+        if doctor:
+            fields['doctor'] = doctor
+        date_query = urlencode(fields)
         AuditEvent.objects.create(actor=request.user, hospital=hospital, action='recent_visits', object_id='')
     with timezone.override(clinic_zone):
         return render(request, 'recent_visits.html', {'form': form, 'page': page, 'date_query': date_query,
-            'show_locations': show_locations,
+            'show_locations': show_locations, 'organization': organization,
+            'doctor_sections': visits_by_doctor(page, organization=organization) if page is not None else {},
             **clinical_navigation(hospital, personal=personal)})
 
 
@@ -255,6 +313,8 @@ def visit_detail(request, visit_id, hospital_id=None, personal=False):
         created_at__lt=lower + datetime.timedelta(days=1))
     if hospital:
         day_visits = day_visits.filter(event_id=visit.event_id, visit_number=visit.visit_number)
+    else:
+        day_visits = day_visits.filter(treating_doctor_id=visit.treating_doctor_id)
     submissions = list(day_visits.order_by(
             F('visit_number').asc(nulls_last=True), 'created_at', 'pk').prefetch_related(
                 Prefetch('photos', queryset=Photo.objects.defer('thumbnail'))))
@@ -269,8 +329,9 @@ def visit_detail(request, visit_id, hospital_id=None, personal=False):
     with timezone.override(clinic_zone):
         return render(request, 'visit_detail.html', {'visit': first, 'submissions': submissions,
             'opened_visit': visit, 'return_visit_id': visit.pk, 'can_share_visit': can_share,
-            'show_locations': show_locations,
-            **navigation, **recent, **search_return_context(request, show_locations=show_locations)})
+            'show_locations': show_locations, 'organization': hospital is None,
+            **navigation, **recent, **search_return_context(request, show_locations=show_locations,
+                                                            organization_scope=scope if hospital is None else None)})
 
 
 @login_required
@@ -341,6 +402,7 @@ def submission_success(request, submission_id, hospital_id=None):
 @require_http_methods(['GET', 'POST'])
 def comparison(request, hospital_id=None, personal=False):
     hospital, scope, show_locations = review_scope(request, hospital_id, personal=personal)
+    organization_scope = scope if hospital is None else None
     clinic_zone = ZoneInfo(hospital.time_zone if hospital else 'Asia/Kolkata')
     patient = None
     selected = []
@@ -352,10 +414,15 @@ def comparison(request, hospital_id=None, personal=False):
         lookup_data['location'] = ANAND
     form_class = ComparisonLookupForm if show_locations else HospitalComparisonForm
     lookup_form = form_class(lookup_data, initial={'location': ANAND})
+    if organization_scope is not None:
+        add_doctor_filter(lookup_form, organization_scope)
     if searched and lookup_form.is_valid():
-        patient = Patient.objects.filter(pk__in=scope.values('patient_id'), **lookup_form.cleaned_data).first()
+        patient_filters = lookup_form.cleaned_data.copy()
+        comparison_scope = filter_by_doctor(scope, patient_filters.pop('doctor', ''))
+        patient = Patient.objects.filter(pk__in=comparison_scope.values('patient_id'), **patient_filters).first()
         if patient:
-            photos = (Photo.objects.filter(visit__patient=patient, visit__in=scope).select_related('visit__event').defer('thumbnail')
+            photos = (Photo.objects.filter(visit__patient=patient, visit__in=comparison_scope)
+                .select_related('visit__event').defer('thumbnail')
                 .annotate(clinic_day=TruncDate('visit__created_at', tzinfo=clinic_zone))
                 .order_by('-clinic_day', F('visit__visit_number').asc(nulls_last=True), 'visit__created_at', 'pk'))
             try:
@@ -378,8 +445,9 @@ def comparison(request, hospital_id=None, personal=False):
     with timezone.override(clinic_zone):
         return render(request, 'comparison.html', {'patient': patient, 'photos': photos, 'selected': selected,
             'searched': searched, 'comparison_error': comparison_error, 'lookup_form': lookup_form,
-            'show_locations': show_locations,
-            **navigation, **return_links, **search_return_context(request, show_locations=show_locations)})
+            'show_locations': show_locations, 'organization': hospital is None,
+            **navigation, **return_links, **search_return_context(request, show_locations=show_locations,
+                                                                  organization_scope=organization_scope)})
 
 
 @login_required
