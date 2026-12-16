@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:17
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_DB: clinical_ci
           POSTGRES_USER: clinical_ci
